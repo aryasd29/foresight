@@ -1,0 +1,15 @@
+ro_number,car,customer,job_type,appointment,promised,technician_id,part_name,part_supplier,part_eta,sister_store_has_part
+RO-51001,Nexon EV,Mr. Iyer,ev,08:00,11:30,ravi,,,,
+RO-51002,Verna,Ms. Kapoor,ac,10:30,13:30,ravi,,,,
+RO-51003,i20,Mr. Menon,oil,14:00,16:30,ravi,,,,
+RO-51004,Creta,Mrs. Rao,brake,08:30,12:15,meena,brake pads,QuickSpares,09:15,yes
+RO-51005,City,Mr. Thomas,susp,12:00,17:00,meena,strut kit,Metro Parts,11:30,no
+RO-51006,Swift,Ms. Nair,oil,08:00,10:30,arjun,,,,
+RO-51007,XUV700,Mr. Reddy,trans,09:30,16:00,arjun,transmission filter kit,OEM Central,10:00,yes
+RO-51008,Baleno,Ms. Das,tyre,15:00,17:00,arjun,,,,
+RO-51009,Seltos,Mr. Shetty,ac,08:00,12:30,divya,,,,
+RO-51010,Innova,Mrs. Pillai,brake,11:00,15:30,divya,brake pads,Metro Parts,11:30,yes
+RO-51011,Venue,Mr. Gowda,oil,14:00,16:30,divya,,,,
+RO-51012,Fortuner,Mr. Joshi,susp,08:30,13:00,kiran,bush kit,QuickSpares,10:00,no
+RO-51013,Carens,Ms. Bhat,tyre,12:00,14:00,kiran,,,,
+RO-51014,Alto,Mr. Kumar,oil,13:30,16:00,kiran,,,,

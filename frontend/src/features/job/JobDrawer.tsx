@@ -1,0 +1,85 @@
+import { useEffect, useState } from 'react'
+import { api } from '../../api/client'
+import { Plate, RiskBadge, StageBadge } from '../../components/ui/Badges'
+import { Icon } from '../../components/ui/Icon'
+import { Drawer } from '../../components/ui/Overlay'
+import { fmt } from '../../lib/format'
+import { stageOf } from '../../lib/risk'
+import { useAuth } from '../../state/AuthContext'
+import { useLoadedLane } from '../../state/LaneContext'
+import type { Explanation } from '../../types'
+
+/** Everything about one car: its timing, why it is at risk, what was done, and quick actions. */
+export function JobDrawer({ id }: { id: string }) {
+  const { state, close, ask, open, run, busy } = useLoadedLane()
+  const { can, session } = useAuth()
+  const [moveTo, setMoveTo] = useState('')
+  const [info, setInfo] = useState<Explanation | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    setFailed(null)
+    api.explain(id).then(e => live && setInfo(e)).catch(e => live && setFailed(e.message))
+    return () => { live = false }
+  }, [id, state])
+
+  const job = state.jobs[id]
+  if (!job) return <Drawer title="Car not found" onClose={close}><p>This car is no longer part of today.</p></Drawer>
+  const stage = stageOf(job, state.clock)
+  const scheduled = info?.p_late !== undefined
+  const owner = Object.entries(state.plan).find(([, ids]) => ids.includes(id))?.[0]
+  const mine = !!session?.user.tech_id && session.user.tech_id === owner
+  const canReport = can('plan') || (can('report_own') && mine)
+  const movable = can('plan') && !!owner && job.status === 'scheduled'
+  const targets = state.technicians.filter(t => t.id !== owner && (!state.job_types[job.type]?.needs_ev || t.ev_certified))
+  const report = (kind: 'part_delay' | 'part_arrived' | 'job_overrun' | 'cancellation') => open({ kind: 'report', preset: { kind, jobId: id } })
+
+  return (
+    <Drawer title={`${job.car}, ${job.customer}`} onClose={close}
+      footer={scheduled && stage !== 'done' && canReport ? (
+        <div className="quick">
+          <span className="muted">Something changed for this car?</span>
+          <div className="quick-row">
+            {job.part && stage !== 'in_bay' && <button className="btn" onClick={() => report('part_delay')}>Part is late</button>}
+            {job.part && stage === 'waiting_part' && <button className="btn" onClick={() => report('part_arrived')}>Part arrived</button>}
+            <button className="btn" onClick={() => report('job_overrun')}>Needs more time</button>
+            {job.status === 'scheduled' && <button className="btn" onClick={() => report('cancellation')}>Cancelled</button>}
+          </div>
+        </div>
+      ) : undefined}>
+      <div className="job">
+        <div className="job-tags"><Plate ro={job.ro_number} /><StageBadge stage={stage} />{job.urgent && <span className="tag tag-urgent">Urgent</span>}</div>
+        {failed && <p className="inline-error">{failed}</p>}
+        {!info && !failed && <div className="skeleton" style={{ height: 180 }} />}
+        {info && !scheduled && <p>{info.summary}</p>}
+        {info && scheduled && (
+          <>
+            <p className="muted">{info.type} in {info.bay} with {info.technician}</p>
+            <RiskBadge p={info.p_late!} done={stage === 'done'} />
+            <dl className="facts">
+              <div><dt>Promised</dt><dd>{fmt(info.promised)}</dd></div>
+              <div><dt>Most likely ready</dt><dd>{fmt(info.p50)}</dd></div>
+              <div><dt>Almost surely by</dt><dd>{fmt(info.p80)}</dd></div>
+            </dl>
+            {info.customer_notified && <p className="notice">The customer has been sent an updated time.</p>}
+            {info.factors.length > 0 && <section><h3>Why</h3><ul className="bullets">{info.factors.map((f, i) => <li key={i}>{f}</li>)}</ul></section>}
+            {info.decisions.length > 0 && <section><h3>What Foresight did about it</h3><ul className="bullets">{info.decisions.map((d, i) => <li key={i}>{d}</li>)}</ul></section>}
+            {movable && targets.length > 0 && (
+              <section className="move">
+                <h3>Move to another bay</h3>
+                <form className="move-row" onSubmit={e => { e.preventDefault(); const t = moveTo || targets[0].id; run('Moving the car', () => api.moveCar(id, t), `${job.car} moved to ${state.technicians.find(x => x.id === t)?.name}`) }}>
+                  <select aria-label="Move to technician" value={moveTo || targets[0].id} onChange={e => setMoveTo(e.target.value)}>
+                    {targets.map(t => <option key={t.id} value={t.id}>{t.name} ({t.bay})</option>)}
+                  </select>
+                  <button className="btn" disabled={!!busy}><Icon name="move" size={16} />Move</button>
+                </form>
+                <p className="form-note">Not sure? Ask Foresight "what if I move the {job.car} to {targets[0].name}?" to see the effect first.</p>
+              </section>
+            )}
+            <button className="btn" onClick={() => ask(`Why is the ${job.car} ${info.p_late! >= 0.25 ? 'at risk' : 'on this schedule'}?`)}>Ask Foresight about this car</button>
+          </>
+        )}
+      </div>
+    </Drawer>
+  )
+}

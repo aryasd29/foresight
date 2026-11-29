@@ -1,0 +1,48 @@
+/* Element defaults and a few utilities. */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--text-md)/1.5 var(--font-body);
+  font-variant-numeric: tabular-nums;
+}
+body.no-scroll { overflow: hidden; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; line-height: 1.12; text-wrap: balance; }
+h3 { font-size: 1.125rem; }
+a { color: inherit; text-underline-offset: 3px; }
+b { font-weight: 600; }
+code { font-size: 0.9em; background: var(--surface-3); padding: 1px 6px; border-radius: var(--r-sm); }
+kbd {
+  font: 600 var(--text-xs)/1 var(--font-body);
+  min-width: 22px; padding: 4px 6px; text-align: center; display: inline-block;
+  border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--r-sm); background: var(--surface);
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--marking); outline-offset: 2px; }
+::selection { background: var(--marking); color: var(--marking-ink); }
+
+.muted { color: var(--muted); }
+.icon { flex: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: absolute; left: var(--gutter); top: -60px; z-index: 100; background: var(--marking); color: var(--marking-ink); padding: 8px 14px; border-radius: var(--r-md); font-weight: 600; }
+.skip:focus { top: 8px; }
+.inline-error { color: var(--late); }
+.empty { padding: var(--s8) var(--s5); text-align: center; color: var(--muted); }
+
+.skeleton {
+  border-radius: var(--r-md);
+  background: linear-gradient(100deg, var(--surface-2) 40%, var(--surface-3) 50%, var(--surface-2) 60%) 0 0 / 200% 100%;
+  animation: shimmer 1.2s linear infinite;
+}
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

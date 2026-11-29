@@ -1,0 +1,93 @@
+/* Design tokens.
+   A night-time instrument cluster: near-black asphalt, one cyan for anything you can act on (and for
+   "on track"), amber for watch, red for likely late. Numbers are set in a monospace so they never jump. */
+:root {
+  /* Day mode */
+  --bg: #E9ECF0;
+  --surface: #FFFFFF;
+  --surface-2: #F4F5F7;
+  --surface-3: #E8EAEE;
+  --line: #DDE0E6;
+  --line-strong: #C3C8D1;
+  --ink: #14161A;
+  --ink-2: #3A3F48;
+  --muted: #5C636F;
+  --dim: #8A909C;
+
+  /* Asphalt: the top bar and instrument cluster stay dark in both modes */
+  --asphalt: #14161A;
+  --asphalt-2: #1F2228;
+  --asphalt-3: #2D3139;
+  --asphalt-line: #3B4049;
+  --on-asphalt: #F2F3F5;
+  --on-asphalt-muted: #A5ABB6;
+  --cluster-edge: transparent;
+
+  /* Road marking: the single action colour */
+  --marking: #0A87AD;
+  --marking-hover: #0B9BC6;
+  --marking-ink: #FFFFFF;
+  --glow: rgba(10, 135, 173, 0.25);
+
+  /* Tell-tales: risk only */
+  --ok: #08708F;      --ok-bg: #E0F3F9;    --ok-line: #9ED4E6;   --ok-lamp: #12A7D1;
+  --watch: #9A5808;   --watch-bg: #FCEED6; --watch-line: #EAC185; --watch-lamp: #E8930C;
+  --late: #BC2B31;    --late-bg: #FBE5E5;  --late-line: #EAA3A6;  --late-lamp: #E0383F;
+  --info-lamp: #2F6FC4;
+  --parts-lamp: #6D4FCB;
+
+  /* Type: Saira Semi Condensed for headings (gauge lettering), Manrope for reading, JetBrains Mono for numbers.
+     The wordmark uses Molgan when it is present (see public/fonts/README.txt), with Saira as the fallback. */
+  --font-display: "Saira Semi Condensed", "Bahnschrift SemiBold Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Manrope", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --font-mark: "Molgan", "Saira Semi Condensed", sans-serif;
+  --text-xs: 0.8125rem;   /* 13 */
+  --text-sm: 0.875rem;    /* 14 */
+  --text-md: 1rem;        /* 16 */
+  --text-lg: 1.375rem;    /* 22, card titles */
+  --text-xl: 2.125rem;    /* 34, page titles */
+  --text-2xl: 2.75rem;    /* 44, the dial */
+
+  /* Space, shape, depth */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px;
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-xl: 20px;
+  --shadow-pop: 0 10px 30px rgba(20, 22, 26, 0.16);
+  --shadow-drawer: -12px 0 40px rgba(20, 22, 26, 0.18);
+  --page-width: 1320px;
+  --gutter: max(16px, env(safe-area-inset-left, 0px));
+
+  color-scheme: light;
+}
+
+/* Night mode */
+:root[data-theme="dark"] {
+  --bg: #07090C;
+  --surface: #101318;
+  --surface-2: #161A20;
+  --surface-3: #1F242C;
+  --line: #222831;
+  --line-strong: #353D48;
+  --ink: #EEF0F3;
+  --ink-2: #C8CCD4;
+  --muted: #9AA1AD;
+  --dim: #707784;
+
+  --asphalt: #06080A;
+  --asphalt-2: #10141A;
+  --asphalt-3: #222831;
+  --cluster-edge: #1E2833;
+
+  --marking: #3FD5FF;
+  --marking-hover: #7CE3FF;
+  --marking-ink: #00151C;
+  --glow: rgba(63, 213, 255, 0.28);
+
+  --ok: #6FDDFF;      --ok-bg: #0A2630;    --ok-line: #134657;   --ok-lamp: #3FD5FF;
+  --watch: #FFC069;   --watch-bg: #2E2109; --watch-line: #5E4313;   --watch-lamp: #FFB547;
+  --late: #FF7F8A;    --late-bg: #36121A;  --late-line: #6B2330;    --late-lamp: #FF4D5E;
+
+  --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.5);
+  --shadow-drawer: -12px 0 40px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}

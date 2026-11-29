@@ -1,0 +1,35 @@
+# docker compose up --build      then open http://localhost:8000
+#
+# Settings come from backend/.env (copy backend/.env.example to start). Without it Foresight still
+# runs: demo sign-in is on and Ask Foresight uses its built-in answers.
+#
+# To run the language model on this machine instead of Groq:
+#   docker compose --profile local-ai up --build
+#   docker compose exec ollama ollama pull qwen2.5:7b-instruct
+# and in backend/.env set FORESIGHT_AI_PRESET=ollama and FORESIGHT_AI_BASE_URL=http://ollama:11434/v1
+
+services:
+  foresight:
+    build: .
+    image: foresight:latest
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: backend/.env
+        required: false
+    environment:
+      FORESIGHT_DATA_DIR: /data
+    volumes:
+      - foresight-data:/data
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local-ai"]
+    volumes:
+      - ollama-models:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  foresight-data:
+  ollama-models:

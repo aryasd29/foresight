@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/*.tsbuildinfo
+.git
+**/.env
+backend/data/state*.json
+backend/data/users.json
+backend/data/audit.log
+backend/data/stores.json

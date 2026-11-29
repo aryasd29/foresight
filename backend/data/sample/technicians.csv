@@ -1,0 +1,6 @@
+technician_id,name,bay,ev_certified,shift_start,shift_end
+ravi,Ravi,Bay 1,yes,08:00,18:00
+meena,Meena,Bay 2,no,08:00,18:00
+arjun,Arjun,Bay 3,no,08:00,18:00
+divya,Divya,Bay 4,no,08:00,18:00
+kiran,Kiran,Bay 5,no,08:00,18:00

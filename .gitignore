@@ -1,0 +1,15 @@
+# secrets: never commit or zip these
+.env
+backend/.env
+
+# dependencies and builds
+backend/.venv/
+frontend/node_modules/
+frontend/dist/
+**/__pycache__/
+.pytest_cache/
+*.tsbuildinfo
+
+# runtime data (saved days, accounts, audit log); the sample data stays
+backend/data/*
+!backend/data/sample/

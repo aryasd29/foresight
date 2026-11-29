@@ -1,0 +1,54 @@
+export type JobStatus = 'scheduled' | 'in_progress' | 'done' | 'cancelled' | 'no_show'
+
+export interface Part { name: string; vendor: string; eta: number; source: 'vendor' | 'sister'; sister_available: boolean; confirmed: boolean }
+export interface Job {
+  id: string; ro_number: string; car: string; customer: string; type: string; label: string
+  book_hours: number; appointment: number; promised: number; part: Part | null
+  urgent: boolean; arrived: boolean; status: JobStatus; extra_hours: number; notified: boolean
+}
+export interface Technician { id: string; name: string; bay: string; ev_certified: boolean; shift_start: number; shift_end: number }
+export interface JobForecast { tech: string; p_late: number; p_no_show: number; p50: number; p80: number; plan_start: number; plan_end: number }
+export interface Forecast { jobs: Record<string, JobForecast>; expected_late: number; expected_blocked_hours: number; p_all_on_time: number; idle: Record<string, number[]>; runs: number }
+export interface Recommendation {
+  action: { kind: 'move' | 'transfer'; job_id: string; from_tech: string | null; to_tech: string | null; position: number | null }
+  gain: number; risk_before: number; risk_after: number; late_reduction: number; blocked_reduction: number
+  title: string; why: string; car: string
+}
+export interface LogEntry { time: number; agent: 'Forecast' | 'Dispatch' | 'Parts' | 'Customer' | 'Event' | 'Manager' | 'Technician'; text: string; job_ids: string[]; by?: string | null }
+export interface JobType { label: string; noun: string; book_hours: number; needs_ev?: boolean }
+export interface LaneState {
+  clock: number; autopilot: boolean; technicians: Technician[]; jobs: Record<string, Job>
+  plan: Record<string, string[]>; forecast: Forecast
+  kpis: { at_risk: number; scheduled: number; expected_late: number; blocked_hours: number; p_all_on_time: number }
+  recommendations: Recommendation[]; log: LogEntry[]; job_types: Record<string, JobType>; sister_store: string; events: number
+}
+export interface Explanation {
+  job_id: string; car?: string; customer?: string; type?: string; bay?: string; technician?: string
+  promised?: number; p50?: number; p80?: number; p_late?: number; status?: JobStatus
+  factors: string[]; decisions: string[]; customer_notified?: boolean; summary?: string
+}
+export interface CompareRow { label: string; without: number; with: number; unit: string; better: 'lower' | 'higher' }
+export interface Compare { rows: CompareRow[]; events: number; jobs: Record<string, { with: number; without: number | null }> }
+export interface Learned {
+  counts: Record<string, number>
+  fingerprint: Record<string, Record<string, { mean: number; p90: number; n: number } | null>>
+  suppliers: Record<string, { on_time: number; median: number; p90: number; n: number }>
+  no_show: { before_930: number; after_930: number }
+}
+export interface ToolTrace { name: string; ok: boolean; error?: string | null }
+export interface PendingAction { id: string; kind: string; summary: string; status: 'pending' | 'applied' | 'rejected' | 'expired' | 'failed'; detail?: string | null }
+export interface ChatMessage { role: 'user' | 'assistant'; content: string; source?: string; note?: string; tools?: ToolTrace[]; actions?: PendingAction[] }
+export interface ChatReply { reply: string; source: string; status: string; note?: string; tools: ToolTrace[]; pending_actions: PendingAction[]; conversation_id: string; model: string }
+
+export type Role = 'admin' | 'manager' | 'technician' | 'viewer'
+export type Permission = 'view' | 'ask' | 'simulate' | 'plan' | 'setup' | 'report_own' | 'users'
+export interface Me { id: string; name: string; email: string; role: Role; role_label: string; store_id: string; tech_id: string | null; permissions: Permission[] }
+export interface Session { user: Me; store: { id: string; name: string } }
+export interface DemoAccount { id: string; name: string; role: Role; role_label: string; store: string }
+export interface Health { ok: boolean; llm: boolean; provider: string; model: string; demo_login: boolean }
+export interface AuditRow { at: number; store: string; user: string | null; action: string; detail: string }
+
+export type ReportKind = 'part_delay' | 'part_arrived' | 'walk_in' | 'cancellation' | 'no_show' | 'job_overrun' | 'tech_leaves'
+
+export interface PlanNumbers { expected_late: number; p_all_on_time: number; blocked_hours: number }
+export interface PlanPreview { changes: string[]; before: PlanNumbers; after: PlanNumbers }

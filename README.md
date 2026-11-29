@@ -1,0 +1,209 @@
+# Foresight
+
+**Predictive dispatch for dealership service departments.** Team Vortex's prototype for Tek-Qubit: Women of Impact 2026 (Tekion), use case *Autonomous Appointment & Dispatch Orchestrator*.
+
+A service manager promises every customer a pickup time, then spends the day finding out which promises will break. Foresight finds out first. It learns from the workshop's own repair-order history, replays the rest of today 1,000 times to see which cars will miss their promised time, and proposes a better plan: moving a car to another bay, re-ordering a queue, pulling a part from the sister store. Nothing changes until a person approves it.
+
+![Today, in night mode](docs/today.png)
+
+---
+
+## Business impact
+
+The same day, with the same two disruptions (a late brake-pad delivery and an urgent EV walk-in), simulated 1,000 times with Foresight and 1,000 times without it:
+
+| | Without Foresight | With Foresight |
+|---|---:|---:|
+| Cars expected to miss their promised time | 3.1 | **0.7** |
+| Bay-hours lost with a car on the lift waiting for a part | 7.1 | **1.6** |
+| Customers surprised by a delay (no early message) | 3.1 | **0.1** |
+| Chance every promise that day is kept | 0% | **36%** |
+
+Reproduce it with `cd backend && python -m scripts.demo_day`. It replays the five-minute demo below through the API in a throwaway data folder, and the output is the same on every run because each simulated car draws from a fixed block of random numbers.
+
+**What that could be worth (a modelled estimate, not a measurement).** The scenario recovers about 5.5 bay-hours. Assuming a more cautious **2 recovered bay-hours a day**, a labour rate of **$140 an hour** and **290 working days**, that is **2 × $140 × 290 = $81,200 a year** for one workshop, before counting the customers who stay because they were told early. The rate and the days are assumptions; change them for a real dealership.
+
+---
+
+## Who uses it
+
+| Role | Signs in to | Can |
+|---|---|---|
+| **Service manager** | Today | Optimise the plan, apply fixes, move cars, move the workshop clock, report any problem, set up the day, approve the assistant's suggestions |
+| **Technician** | My day | See their bay and queue, report a late part, an arrived part or a job needing more time, but only for cars in their own bay |
+| **Admin** | Today, People | Everything a manager can, plus add people, change roles and read the audit trail |
+| **View only** | Today | See everything and run what-ifs; change nothing |
+
+Roles are enforced on the server for every request. The interface hides what a role can't do, but hiding a button is never the only protection. Each dealership store has its own day, so a manager at Whitefield never sees or changes Bengaluru North.
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph Inputs
+      H[(Repair-order history<br/>3,000 jobs · 1,200 deliveries · 2,600 appointments)]
+      B[Today's bookings<br/>and technicians]
+      E[Live events<br/>late part · walk-in · overrun · no-show]
+    end
+    H --> L[Learner<br/>speed per technician and job,<br/>supplier lateness, no-shows]
+    B --> S
+    E --> S
+    L --> F
+    S[Lane state<br/>one per store] --> F[Monte Carlo forecast<br/>1,000 simulated days]
+    F --> R[Recommendations<br/>each tested in simulation]
+    F --> O[Optimiser<br/>OR-Tools CP-SAT + local search]
+    R --> P{Service manager<br/>approves}
+    O --> P
+    P --> S
+    S --> UI[Web app<br/>Today · Cars · Workshop 3D · My day]
+    S --> A[Ask Foresight<br/>open model + 14 tools]
+    A -- proposes, never applies --> P
+```
+
+1. **Learn.** From history Foresight learns distributions, not averages: how long each technician really takes on each kind of job compared with book time, how late each supplier delivers, and how often customers don't show up at each hour.
+2. **Forecast.** It simulates the rest of the day 1,000 times, drawing job durations, part arrivals and no-shows from those distributions. If the Creta misses its pickup in 600 of 1,000 runs, its risk is 60%.
+3. **Recommend.** It tries every useful move, re-order and sister-store transfer against the same simulated days and suggests the ones that remove the most risk.
+4. **Optimise.** On request, Google OR-Tools CP-SAT rebuilds the whole plan (EV certification, shift ends, arrival and part-ready times, weighted lateness). The new plan is kept only if the simulation agrees it is better, then refined move by move. The manager sees before-and-after numbers first.
+5. **React.** When something happens, the forecast updates at once; with *Fix problems automatically* on, Foresight re-plans and texts any customer whose car is now likely to be late.
+6. **Explain.** Every decision is logged with its reason and the person or agent who made it.
+
+![The workshop page: the live plan in 3D. Cars drive to their new bays when the plan changes.](docs/workshop.png)
+
+### Ask Foresight
+
+The assistant is an open-source language model (OpenAI's open-weight gpt-oss-120b on Groq, or any model you run with Ollama) connected to Foresight through 14 tools:
+
+| Kind | Tools | Changes anything? |
+|---|---|---|
+| Read | lane overview, find a car, explain a car, recommendations, bay status, learned patterns, activity log | No |
+| Simulate | what if a technician leaves, what if I move a car, what if a part is late, preview a better plan | No: run on a copy of the day |
+| Propose | propose the better plan, propose a recommendation, propose a move | No: puts an **Apply** card in the chat |
+
+Every number in an answer comes from a tool call, so the model can't invent a forecast. Only a service manager or admin can press **Apply**, the proposal expires after 15 minutes, and both the proposal and the approval go in the audit trail. Conversations remember context ("and what about the City?"). Each role only gets the tools it is allowed to use.
+
+If no model is configured or the model can't be reached, Ask Foresight says so plainly and answers common questions from built-in rules, labelled as such. It never pretends.
+
+---
+
+## Run it
+
+### With Docker (recommended)
+
+```bash
+cp backend/.env.example backend/.env     # optional: add your Groq key, see below
+docker compose up --build
+```
+
+Open **http://localhost:8000** and pick a demo account. Saved days, accounts and the audit trail live in the `foresight-data` volume.
+
+### Without Docker
+
+You need Python 3.11+ and Node.js 18+. Then run `./start.sh` (macOS, Linux) or double-click `start.bat` (Windows). The first run creates the Python environment, installs everything and builds the web app; after that it starts in seconds.
+
+### Switching on the language model
+
+Get a free API key at [console.groq.com](https://console.groq.com) and put it in `backend/.env`:
+
+```
+FORESIGHT_AI_PRESET=groq
+FORESIGHT_AI_API_KEY=gsk_...
+```
+
+Keep the key in that file only. It is listed in `.gitignore` and `.dockerignore`, so it is never committed, copied into the image or zipped.
+
+To keep everything on your own machine instead, install [Ollama](https://ollama.com), run `ollama pull qwen2.5:7b-instruct`, and set `FORESIGHT_AI_PRESET=ollama`. With Docker, use `docker compose --profile local-ai up --build` and set `FORESIGHT_AI_BASE_URL=http://ollama:11434/v1`. Any other OpenAI-compatible endpoint works with `FORESIGHT_AI_BASE_URL` and `FORESIGHT_AI_MODEL`. Hosted models get retired (Groq shut down Llama 3.3 70B in August 2026), so if the chat reports a 404, pick a current model from console.groq.com/docs/models and set `FORESIGHT_AI_MODEL`.
+
+Groq's free tier allows a few thousand tokens a minute per model. To stay inside it, Foresight sends only the conversation text between questions (numbers are re-checked with tools each time), asks gpt-oss to keep its reasoning short, and when the limit is hit it waits a few seconds and then answers with the smaller `openai/gpt-oss-20b`. If both are busy, the chat says so and gives a built-in answer.
+
+### Demo accounts
+
+| Name | Role | Store |
+|---|---|---|
+| Neha Rao | Service manager | Bengaluru North |
+| Meena | Technician (Bay 2) | Bengaluru North |
+| Vikram S | Admin | Bengaluru North |
+| Sana M | View only | Bengaluru North |
+| Joel D | Service manager | Whitefield |
+
+The sign-in page has one-click buttons for these while `FORESIGHT_DEMO_LOGIN=1`. They also have a password, `FORESIGHT_DEMO_PASSWORD` (a random one is printed in the server log if you leave it empty). For a real deployment set `FORESIGHT_DEMO_LOGIN=0`, a long `FORESIGHT_SECRET_KEY`, and `FORESIGHT_COOKIE_SECURE=1` behind HTTPS.
+
+---
+
+## A five-minute demo
+
+1. Sign in as **Neha**. Today shows 3 of 14 cars at risk. Select the **Creta**: its technician is slow on brake jobs and its supplier is often late.
+2. Press **Optimise today's plan**. The preview shows what would change (including backup pads for the Creta from the sister store) and the before and after numbers. Press **Apply this plan**.
+3. Press **+1 h** in the top bar.
+4. **Report a problem** → *A part is late* → Creta, 12:30 PM.
+5. **Report a problem** → *A car walked in*: Ioniq 5, EV diagnostics, promised 12:30 PM, urgent. Only Ravi works on EVs; watch the plan adjust and the cars drive to new places on **Workshop**.
+6. **Ask Foresight**: "What if Arjun leaves at 2 PM?", then "Find a better plan" and press **Apply**.
+7. **See the difference Foresight made.**
+8. Sign out and sign in as **Meena** to see a technician's day, then as **Vikram** to see People and the audit trail.
+
+---
+
+## Tests
+
+```bash
+cd backend && python -m pytest -q
+```
+
+46 tests, about a minute, no network and no paid APIs (the language model is replaced by a scripted fake). They check that:
+
+- learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
+- a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;
+- a full day of disruptions runs through the API, CSV uploads are validated, and a saved day survives a restart;
+- every endpoint needs sign-in, passwords are hashed, tampered or foreign session tokens are refused, a viewer can't change anything, a technician can only report on their own bay, stores can't see each other, admins manage accounts, refusals are audited, and the optimiser preview changes nothing;
+- the assistant uses live data, keeps context across turns, never changes the plan during a what-if, handles unknown cars, bad arguments, runaway tool loops and rate limits, falls back honestly without a model, gives each role only its tools, and that **Apply** works only for a manager in the same store, only once, and refuses a suggestion that is no longer valid.
+
+The web app is type-checked by `npm run build` (`tsc -b` runs first).
+
+---
+
+## Project layout
+
+```
+Dockerfile, docker-compose.yml   one image: builds the web app, serves it and the API on :8000
+backend/
+  app/engine/          history and learning, vectorised Monte Carlo, OR-Tools optimiser
+  app/lane.py          one store's day: state, agents, events, explanations, baseline comparison
+  app/auth.py          accounts, password hashing, signed sessions, roles and permissions
+  app/stores.py        one lane per store (multi-tenancy)
+  app/audit.py         append-only audit trail
+  app/assistant/       provider (Groq, Ollama, any OpenAI-compatible), tools, Apply cards, rules fallback
+  app/main.py          FastAPI routes; serves the built web app
+  scripts/             generate_history.py (synthetic data), demo_day.py (the business-impact numbers)
+  data/sample/         sample technicians, bookings and history
+  .env.example         every setting, with notes
+frontend/src/
+  state/               AuthContext (who is signed in), LaneContext (the day, actions, chat, panels)
+  features/            auth, today, cars, job, report, optimise, assistant, workshop (three.js), myday, people, insights, setup
+  components/          top bar, gauge, number plate, badges, drawers and dialogs
+  styles/              tokens.css (colours, type, spacing), cockpit.css (the night-cluster look)
+```
+
+## API
+
+Interactive documentation is at http://localhost:8000/docs. The main routes:
+
+| Method | Path | Who | Does |
+|---|---|---|---|
+| POST | `/api/auth/login`, `/api/auth/logout`; GET `/api/auth/me` | anyone | Sign in and out |
+| GET | `/api/state` | all roles | Everything the screens show, for your store |
+| GET | `/api/replan/preview` | manager, admin, viewer | What the optimiser would change, without changing it |
+| POST | `/api/replan`, `/api/recommendations/{i}/apply`, `/api/moves` | manager, admin | Change the plan |
+| POST | `/api/events` | manager, admin; technician for own bay | Report a disruption |
+| POST | `/api/whatif` | manager, admin, viewer | Simulate a technician leaving early |
+| POST | `/api/chat`; `/api/assistant/actions/{id}/confirm` or `/reject` | all roles; confirm needs manager or admin | Ask Foresight and act on its proposals |
+| GET, POST, PATCH, DELETE | `/api/users` ; GET `/api/audit` | admin | Accounts and the audit trail |
+
+## Limits and next steps
+
+- **The data is synthetic.** Pointing the learner at a real DMS export with the same columns is the step to production; inside Tekion ARC the inputs would arrive as live events instead of CSVs.
+- **Storage is files.** Each store's day is a JSON file and accounts are a JSON file, which is fine for a prototype. A production version would use a database.
+- **One bay per technician.** Shared lifts and jobs split between technicians would need shared-resource constraints.
+- **Customer messages are simulated.** They appear in the activity log; sending real SMS needs a messaging provider.
+- **The assistant is only as good as its model.** gpt-oss-120b on Groq handles the tools well; small local models answer more slowly and occasionally pick the wrong tool, which the tool validation catches.
+- **Font licence.** The FORESIGHT wordmark uses the free demo of Molgan, which is for personal use only; see `frontend/public/fonts/README.txt`. Everything else uses open-licence fonts.

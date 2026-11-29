@@ -1,0 +1,126 @@
+"""Ask Foresight: one message in, the model calls lane tools as needed, one answer out.
+
+The whole exchange, tool calls and results included, stays in the conversation,
+so "and the Verna?" or "move it to Arjun" make sense on the next turn.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from ..auth import ROLE_LABEL, User
+from ..lane import Lane
+from ..timeutil import fmt
+from .config import AISettings
+from .core import Conversations, PendingActions, Registry, ToolContext
+from .providers import LLMProvider, ModelUnavailable, build_provider
+from .rules import ask_rules
+
+log = logging.getLogger("foresight.assistant")
+MAX_TOOL_RESULT = 7000
+
+ROLE_RULES = {
+    "manager": "They can approve changes. To change anything, use a propose_* tool so they get an Apply button.",
+    "admin": "They can approve changes. To change anything, use a propose_* tool so they get an Apply button.",
+    "viewer": "They have view-only access: look things up and run what-ifs, but never propose changes. If they want one, say a service manager must approve it.",
+    "technician": f"They are a technician. Answer about the schedule and their bay; you cannot simulate or change anything for them.",
+}
+
+
+def system_prompt(user: User, store: str, lane: Lane, focus: dict[str, str]) -> str:
+    focus_line = f"\nThe car discussed most recently is the {focus['car']}; 'it' or 'that car' usually means it." if focus.get("car") else ""
+    tech_line = ""
+    if user.tech_id and user.tech_id in lane.world.techs:
+        t = lane.world.techs[user.tech_id]
+        tech_line = f" They work in {t.bay}."
+    return f"""You are Ask Foresight, the assistant inside Foresight, a predictive dispatch system for a car dealership's service department ({store} store).
+You are talking with {user.name} ({ROLE_LABEL[user.role]}).{tech_line} {ROLE_RULES[user.role]}
+Workshop time is {fmt(lane.world.clock)}.{focus_line}
+
+You are two things at once:
+1. Foresight's window into today's workshop. Every fact about today (cars, times, risks, technicians, bays, parts, numbers) must come from a tool you call in this turn.
+2. A knowledgeable, friendly general assistant. Answer anything else from your own knowledge, the way a capable colleague would: how a repair or an EV system works, what a term means, how to handle an upset customer, drafting a text or email to a customer, a quick calculation, general advice, even questions that have nothing to do with cars. Don't steer every answer back to the workshop, and don't refuse just because a question is off-topic. If you aren't sure of a fact, say so.
+
+Rules:
+- Never invent anything about today's workshop. Never guess or invent a car, a person or a number, and don't reuse numbers from earlier turns without checking again.
+- Use as many tools as you need. For "why is X late?" use explain_car; for "what should I do?" use get_recommendations.
+- If the user names a car or technician that matches more than one, ask which one.
+- Small talk and personal chat need no tools: reply naturally, like a person would. Only mention the workshop if it's relevant.
+- What-ifs and previews change nothing. Say "this is a simulation" when you report one.
+- You never change anything yourself. To change something, call a propose_* tool: that shows the manager an Apply button. Never say a change has happened; say it's ready for them to apply.
+- If a tool returns an error, explain it plainly and suggest what to do.
+
+Style: plain, warm, natural English. Lead with the answer. Match the length to the question: a sentence or two for quick ones, more (with short paragraphs or bullets) when someone asks you to explain or write something. For workshop answers, a few short lines (car, number, reason) work best. Times like 2:30 PM, chances as percentages. Use **bold** sparingly for the key number.
+If asked what you are: Ask Foresight, Team Vortex's assistant, running on an open-weight language model. You can't browse the web, and you only remember this conversation.
+
+About the app, for questions like "how does this work?" (no tools needed):
+Foresight learns from the workshop's repair-order history how long each technician really takes and how late each supplier is, then simulates the rest of today 1,000 times to find which cars will miss their promised pickup. It suggests fixes (move a car, re-order a bay, get a part from the sister store) and only applies them when a manager approves.
+Pages: Today (the dial is the chance every car is on time; lanes per technician; Needs your attention; Optimise today's plan; Report a problem), Cars (every car and its risk), Workshop (the floor in 3D), Insights (what Foresight learned and the difference it made), Setup (bookings and technicians), My day (a technician's own bay), People (admins manage accounts and see the audit trail). +15 min and +1 h move the workshop clock for the demo."""
+
+
+class Assistant:
+    def __init__(self, registry: Registry, actions: PendingActions, settings: AISettings, provider: LLMProvider | None = None):
+        self.registry, self.actions, self.settings = registry, actions, settings
+        self.provider = provider or build_provider(settings)
+        self.conversations = Conversations(settings.max_history_messages)
+
+    def _finish(self, conv, answer: str) -> None:
+        # Numbers must be fetched fresh every turn anyway, so the bulky tool calls and results of finished
+        # turns are dropped. Only the conversation itself is kept, which keeps every request small.
+        conv.messages = [m for m in conv.messages if m["role"] == "user" or (m["role"] == "assistant" and not m.get("tool_calls"))]
+        conv.messages.append({"role": "assistant", "content": answer})
+        self.conversations.trim(conv)
+
+    @property
+    def available(self) -> bool:
+        return self.provider.name != "none"
+
+    def chat(self, user: User, lane: Lane, store_name: str, message: str, conversation_id: str | None) -> dict[str, Any]:
+        conv = self.conversations.get(conversation_id, user)
+        text = (message or "").strip()
+        base = {"conversation_id": conv.id, "model": self.provider.model, "tools": [], "pending_actions": []}
+        if not text:
+            return {**base, "status": "invalid", "source": "none", "reply": "Type a question first."}
+
+        conv.messages.append({"role": "user", "content": text})
+        tools = [t.schema() for t in self.registry.for_user(user)]
+        ctx = ToolContext(user, lane, conv, self.actions)
+        traces: list[dict[str, Any]] = []
+        pending: list[dict[str, Any]] = []
+
+        for _ in range(self.settings.max_tool_rounds):
+            msgs = [{"role": "system", "content": system_prompt(user, store_name, lane, conv.focus)}] + conv.messages
+            try:
+                turn = self.provider.chat(msgs, tools)
+            except ModelUnavailable as e:
+                if not traces and conv.messages and conv.messages[-1] == {"role": "user", "content": text}:
+                    conv.messages.pop()  # keep history clean so the model doesn't see an unanswered question later
+                with lane.lock:
+                    rules = ask_rules(lane, text)
+                return {**base, "status": "model_unavailable", "source": "rules", "reply": rules["reply"],
+                        "note": f"{e} This answer comes from Foresight's built-in rules, not the language model.",
+                        "tools": traces, "pending_actions": pending}
+            if not turn.tool_calls:
+                answer = (turn.content or "").strip() or "Sorry, I couldn't put an answer together. Could you ask that another way?"
+                self._finish(conv, answer)
+                return {**base, "status": "ok", "source": "llm", "reply": answer, "tools": traces, "pending_actions": pending}
+            conv.messages.append({"role": "assistant", "content": turn.content or "", "tool_calls": [
+                {"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)}} for tc in turn.tool_calls]})
+            for tc in turn.tool_calls:
+                if tc.raw_arguments is not None:
+                    result: dict[str, Any] = {"error": f"The arguments for {tc.name} were not valid JSON."}
+                else:
+                    with lane.lock:
+                        result = self.registry.call(tc.name, tc.arguments, ctx)
+                traces.append({"name": tc.name, "ok": "error" not in result, "error": result.get("error")})
+                if "pending_action" in result:
+                    pending.append(result["pending_action"])
+                content = json.dumps(result, default=str, separators=(",", ":"))
+                if len(content) > MAX_TOOL_RESULT:
+                    content = content[:MAX_TOOL_RESULT] + ' ... (truncated)'
+                conv.messages.append({"role": "tool", "tool_call_id": tc.id, "name": tc.name, "content": content})
+
+        answer = "That needed more steps than I'm allowed in one go. Could you narrow it down, for example to one car?"
+        self._finish(conv, answer)
+        return {**base, "status": "ok", "source": "llm", "reply": answer, "tools": traces, "pending_actions": pending}
