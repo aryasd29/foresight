@@ -1,6 +1,10 @@
 # secrets: never commit or zip these
 .env
 backend/.env
+backend/.env.judges
+
+# the submission ZIP, built by backend/scripts/make_submission.py
+submission/
 
 # dependencies and builds
 backend/.venv/

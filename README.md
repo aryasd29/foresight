@@ -6,6 +6,14 @@ A service manager promises every customer a pickup time, then spends the day fin
 
 ![Today, in night mode](docs/today.png)
 
+### Run it in two minutes
+
+1. With [Docker](https://www.docker.com/products/docker-desktop/), run `docker compose up --build` in this folder. Without Docker, you need Python 3.11+ and Node.js 18+: double-click `start.bat` (Windows) or run `./start.sh` (macOS, Linux). The first start installs everything and builds the web app, which takes a few minutes.
+2. Open **http://localhost:8000** and pick a demo account. **Neha** is the service manager; start with her.
+3. Follow [A five-minute demo](#a-five-minute-demo).
+
+**The assistant's AI key.** The submission ZIP already has a key for the judges in `backend/.env`, so **Ask Foresight** works straight away. From GitHub, add your own free key (see [Switching on the language model](#switching-on-the-language-model)); without one, everything else works the same and the assistant answers common questions from built-in rules.
+
 ---
 
 ## Business impact
@@ -182,7 +190,7 @@ backend/
   app/audit.py         append-only audit trail
   app/assistant/       provider (Groq, Ollama, any OpenAI-compatible), tools, Apply cards, rules fallback
   app/main.py          FastAPI routes; serves the built web app
-  scripts/             generate_history.py (synthetic data), demo_day.py (the business-impact numbers)
+  scripts/             generate_history.py (synthetic data), demo_day.py (the business-impact numbers), make_submission.py (the submission ZIP)
   data/sample/         sample technicians, bookings and history
   .env.example         every setting, with notes
 frontend/src/

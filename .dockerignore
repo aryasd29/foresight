@@ -6,6 +6,8 @@
 **/*.tsbuildinfo
 .git
 **/.env
+**/.env.judges
+submission
 backend/data/state*.json
 backend/data/users.json
 backend/data/audit.log
