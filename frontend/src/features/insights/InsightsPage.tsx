@@ -13,7 +13,8 @@ export function InsightsPage() {
   if (failed) return <div className="page"><p className="inline-error">{failed}</p></div>
   if (!data) return <div className="page"><div className="skeleton" style={{ height: 320 }} /></div>
   const types = Object.keys(state.job_types)
-  const noun = (t: string) => state.job_types[t].label.toLowerCase()
+  // "EV diagnostics" stays as it is; "Oil service" becomes "oil service"
+  const noun = (t: string) => { const l = state.job_types[t].label; return /^[A-Z]{2}/.test(l) ? l : l[0].toLowerCase() + l.slice(1) }
 
   return (
     <div className="page">
@@ -24,7 +25,7 @@ export function InsightsPage() {
 
       <section className="card">
         <header className="card-head"><h2>Technicians</h2></header>
-        <p className="card-lede">Speed against the official book time for each job. 1.40× means 40% longer than the book says.</p>
+        <p className="card-lede">Time taken compared with the manufacturer's book time. 0.90× is 10% faster than the book; 1.40× is 40% slower.</p>
         <div className="crew">
           {state.technicians.map(t => {
             const known = types.map(ty => ({ ty, s: data.fingerprint[t.id]?.[ty] })).filter((x): x is { ty: string; s: { mean: number; p90: number; n: number } } => !!x.s)
@@ -34,7 +35,7 @@ export function InsightsPage() {
                 <h3>{t.name}</h3>
                 <p className="muted">{t.bay}{t.ev_certified ? ', EV-certified' : ''}</p>
                 {known.length === 0 && <p className="muted">No history yet. Forecasts use the workshop average.</p>}
-                {quick.map(k => <p key={k.ty} className="trait trait-quick">Quick at {noun(k.ty)}<b>{k.s.mean.toFixed(2)}×</b></p>)}
+                {quick.map(k => <p key={k.ty} className="trait trait-quick">Faster at {noun(k.ty)}<b>{k.s.mean.toFixed(2)}×</b></p>)}
                 {slow.map(k => <p key={k.ty} className="trait trait-slow">Slower at {noun(k.ty)}<b>{k.s.mean.toFixed(2)}×</b></p>)}
                 {known.length > 0 && quick.length === 0 && slow.length === 0 && <p className="muted">Close to book time on everything.</p>}
               </article>
@@ -59,7 +60,7 @@ export function InsightsPage() {
 
       <section className="card">
         <header className="card-head"><h2>Parts suppliers</h2></header>
-        <p className="card-lede">How often each supplier delivers within 30 minutes of the promised time.</p>
+        <p className="card-lede">How often each supplier delivers within 30 minutes of the time they promised.</p>
         <ul className="suppliers">
           {Object.entries(data.suppliers).sort((a, b) => b[1].on_time - a[1].on_time).map(([name, s]) => (
             <li key={name}>

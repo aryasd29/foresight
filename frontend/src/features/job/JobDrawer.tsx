@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import { Plate, RiskBadge, StageBadge } from '../../components/ui/Badges'
 import { Icon } from '../../components/ui/Icon'
+import { Term } from '../../components/ui/InfoTip'
 import { Drawer } from '../../components/ui/Overlay'
 import { fmt } from '../../lib/format'
 import { stageOf } from '../../lib/risk'
@@ -55,14 +56,14 @@ export function JobDrawer({ id }: { id: string }) {
         {info && scheduled && (
           <>
             <p className="muted">{info.type} in {info.bay} with {info.technician}</p>
-            <RiskBadge p={info.p_late!} done={stage === 'done'} />
+            {stage !== 'done' && <RiskBadge p={info.p_late!} />}
             <dl className="facts">
               <div><dt>Promised</dt><dd>{fmt(info.promised)}</dd></div>
-              <div><dt>Most likely ready</dt><dd>{fmt(info.p50)}</dd></div>
-              <div><dt>Almost surely by</dt><dd>{fmt(info.p80)}</dd></div>
+              <div><dt><Term tip="Half of the simulated days finish the car by this time.">Likely ready</Term></dt><dd>{fmt(info.p50)}</dd></div>
+              <div><dt><Term align="end" tip="Eight in ten simulated days finish the car by this time. A safe time to give the customer.">80% sure by</Term></dt><dd>{fmt(info.p80)}</dd></div>
             </dl>
             {info.customer_notified && <p className="notice">The customer has been sent an updated time.</p>}
-            {info.factors.length > 0 && <section><h3>Why</h3><ul className="bullets">{info.factors.map((f, i) => <li key={i}>{f}</li>)}</ul></section>}
+            {info.factors.length > 0 && <section><h3>What affects this car</h3><ul className="bullets">{info.factors.map((f, i) => <li key={i}>{f}</li>)}</ul></section>}
             {info.decisions.length > 0 && <section><h3>Changes made</h3><ul className="bullets">{info.decisions.map((d, i) => <li key={i}>{d}</li>)}</ul></section>}
             {movable && targets.length > 0 && (
               <section className="move">
@@ -73,7 +74,6 @@ export function JobDrawer({ id }: { id: string }) {
                   </select>
                   <button className="btn" disabled={!!busy}><Icon name="move" size={16} />Move</button>
                 </form>
-                <p className="form-note">Not sure? Ask the assistant "what if I move the {job.car} to {targets[0].name}?" to see the effect first.</p>
               </section>
             )}
             <button className="btn" onClick={() => ask(`Why is the ${job.car} ${info.p_late! >= 0.25 ? 'at risk' : 'on this schedule'}?`)}>Ask the assistant about this car</button>

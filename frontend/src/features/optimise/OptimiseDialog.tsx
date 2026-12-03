@@ -4,10 +4,11 @@ import { Dialog } from '../../components/ui/Overlay'
 import { useLoadedLane } from '../../state/LaneContext'
 import type { PlanPreview } from '../../types'
 
-const ROWS: [keyof PlanPreview['before'], string, (v: number) => string, 'lower' | 'higher'][] = [
-  ['expected_late', 'Expected late pickups', v => v.toFixed(1), 'lower'],
-  ['p_all_on_time', 'Chance every car is on time', v => `${Math.round(v * 100)}%`, 'higher'],
-  ['blocked_hours', 'Bay hours lost to parts', v => v.toFixed(1), 'lower'],
+// the last field is the smallest difference worth colouring; anything less is simulation noise
+const ROWS: [keyof PlanPreview['before'], string, (v: number) => string, 'lower' | 'higher', number][] = [
+  ['expected_late', 'Expected late cars', v => v.toFixed(1), 'lower', 0.05],
+  ['p_all_on_time', 'Chance all cars are on time', v => `${Math.round(v * 100)}%`, 'higher', 0.02],
+  ['blocked_hours', 'Bay hours waiting on parts', v => v.toFixed(1), 'lower', 0.1],
 ]
 
 /** Run the optimiser on a copy of today, show what it would change, and apply only on approval. */
@@ -27,13 +28,20 @@ export function OptimiseDialog() {
           <p className="muted">Searching for a better plan with OR-Tools, then checking it in 600 simulated days. This takes a few seconds. Nothing changes yet.</p>
         </div>
       )}
-      {plan && (
+      {plan && !plan.changes.length && (
+        <>
+          <p>Today's plan is already the best one found. There is nothing to change.</p>
+          <p className="muted">Try again after something changes, such as a late part or a walk-in.</p>
+          <div className="form-actions"><button className="btn btn-primary" onClick={close}>Close</button></div>
+        </>
+      )}
+      {plan && plan.changes.length > 0 && (
         <>
           <div className="opt-grid">
-            {ROWS.map(([k, label, show, better]) => {
+            {ROWS.map(([k, label, show, better, noise]) => {
               const b = plan.before[k], a = plan.after[k]
-              const good = better === 'lower' ? a < b - 0.005 : a > b + 0.005
-              const worse = better === 'lower' ? a > b + 0.005 : a < b - 0.005
+              const good = better === 'lower' ? a < b - noise : a > b + noise
+              const worse = better === 'lower' ? a > b + noise : a < b - noise
               return (
                 <div key={k} className="opt-cell">
                   <span className="muted">{label}</span>
@@ -42,12 +50,12 @@ export function OptimiseDialog() {
               )
             })}
           </div>
+          <p className="muted">Current plan on the left, proposed plan on the right. Nothing changes until you press Apply.</p>
           <h3>What would change</h3>
-          {plan.changes.length ? <ul className="bullets">{plan.changes.map((c, i) => <li key={i}>{c}</li>)}</ul>
-            : <p className="muted">Nothing. Today's plan is already the best one found.</p>}
+          <ul className="bullets">{plan.changes.map((c, i) => <li key={i}>{c}</li>)}</ul>
           <div className="form-actions">
-            <button className="btn" onClick={close}>Not now</button>
-            <button className="btn btn-primary" disabled={!!busy || !plan.changes.length}
+            <button className="btn" onClick={close}>Cancel</button>
+            <button className="btn btn-primary" disabled={!!busy}
               onClick={() => run('Applying the new plan', api.improvePlan, helps ? 'New plan applied' : 'Plan re-checked')}>Apply this plan</button>
           </div>
           <p className="form-note">The applied plan is recomputed with the full 1,000-run forecast, so the final numbers can differ slightly from this preview.</p>

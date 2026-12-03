@@ -7,7 +7,7 @@ import type { LaneState } from '../../types'
  * Cars drive between them when the plan changes. Everything here is drawn from the live lane state.
  */
 
-const C = { ok: '#3fd5ff', watch: '#ffb547', late: '#ff4d5e', idle: '#3a3f48', done: '#4a515c' }
+const C = { ok: '#2fd27e', watch: '#ffa412', late: '#ff4434', idle: '#33414f', done: '#3a4552' }
 const PAINT = ['#d9dde3', '#20242b', '#8c1d24', '#1f3d6b', '#6d7480', '#b9c2cc', '#2f4f3a', '#c5a572', '#3b3f8f', '#f2f2ef']
 const LANE_Z = 1.9
 const BAY_Z = -3.4
@@ -69,7 +69,7 @@ export class Workshop {
     this.intro = reduceMotion ? null : performance.now()
 
     const S = this.scene
-    S.background = new THREE.Color('#090b0e'); S.fog = new THREE.Fog('#090b0e', 50, 95)
+    S.background = new THREE.Color('#090c11'); S.fog = new THREE.Fog('#090c11', 50, 95)
     const env = new THREE.Scene(); env.background = new THREE.Color('#0b0d10')
     for (const [x, y, z, w, d] of [[0, 9, 0, 30, 1.2], [-8, 9, 4, 1.2, 14], [8, 9, 4, 1.2, 14], [0, 4, -12, 26, 2]]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), new THREE.MeshBasicMaterial({ color: '#ffffff' })); m.position.set(x, y, z); env.add(m)

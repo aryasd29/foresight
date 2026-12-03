@@ -1,46 +1,43 @@
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLane } from '../../state/LaneContext'
-import { Dialog } from '../ui/Overlay'
 
-const KEYS: [string, string][] = [
-  ['/', 'Find a car or customer'],
+export const KEYS: [string, string][] = [
+  ['/', 'Search cars, customers and pages'],
   ['R', 'Report a problem'],
   ['A', 'Open the assistant'],
   ['T', 'Go to Today'],
   ['C', 'Go to Cars'],
-  ['?', 'Show this list'],
+  ['?', 'Open help'],
   ['Esc', 'Close a panel'],
 ]
 
-/** Single-key shortcuts, ignored while typing or when a panel is open. */
+/** Single-key shortcuts, ignored while typing or when a panel is open. Ctrl+K (Cmd+K) also opens search. */
 export function useShortcuts() {
-  const { open, panel, state } = useLane()
+  const { open, close, panel, state } = useLane()
   const navigate = useNavigate()
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!state) return
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        if (panel?.kind === 'search') close()
+        else if (!panel) open({ kind: 'search' })
+        return
+      }
       const el = e.target as HTMLElement
-      if (!state || panel || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return
+      if (panel || e.metaKey || e.ctrlKey || e.altKey || el.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return
       const k = e.key.toLowerCase()
-      if (k === 'r') open({ kind: 'report' })
+      if (e.key === '/') open({ kind: 'search' })
+      else if (k === 'r') open({ kind: 'report' })
       else if (k === 'a') open({ kind: 'chat' })
       else if (k === 't') navigate('/')
       else if (k === 'c') navigate('/cars')
-      else if (e.key === '?') open({ kind: 'shortcuts' })
+      else if (e.key === '?') open({ kind: 'help' })
       else return
       e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, panel, state, navigate])
-}
-
-export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
-  return (
-    <Dialog title="Keyboard shortcuts" onClose={onClose}>
-      <dl className="keys">
-        {KEYS.map(([k, what]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{what}</dd></div>)}
-      </dl>
-    </Dialog>
-  )
+  }, [open, close, panel, state, navigate])
 }

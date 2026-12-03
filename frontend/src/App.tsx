@@ -1,9 +1,12 @@
 import { useEffect, useRef } from 'react'
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Feedback } from './components/layout/Feedback'
-import { Footer } from './components/layout/Footer'
-import { ShortcutsDialog, useShortcuts } from './components/layout/Shortcuts'
-import { TopBar } from './components/layout/TopBar'
+import { HelpDialog } from './components/layout/Help'
+import { SearchPalette } from './components/layout/Search'
+import { useShortcuts } from './components/layout/Shortcuts'
+import { GlobalNav } from './components/layout/GlobalNav'
+import { LocalNav } from './components/layout/LocalNav'
+import { Logo } from './components/ui/Logo'
 import { Drawer } from './components/ui/Overlay'
 import { ChatDrawer } from './features/assistant/ChatDrawer'
 import { LoginPage } from './features/auth/LoginPage'
@@ -35,7 +38,8 @@ function Panels() {
     case 'report': return <ReportDialog preset={panel.preset} />
     case 'compare': return <CompareDialog />
     case 'optimise': return <OptimiseDialog />
-    case 'shortcuts': return <ShortcutsDialog onClose={close} />
+    case 'help': return <HelpDialog />
+    case 'search': return <SearchPalette />
   }
 }
 
@@ -44,7 +48,7 @@ function Boot() {
   return (
     <div className="boot">
       <div className="boot-card">
-        <h1 className="wordmark">FORESIGHT</h1>
+        <h1 className="boot-brand"><Logo /><span className="wordmark">Foresight</span></h1>
         {bootError ? (
           <>
             <p>{bootError}</p>
@@ -88,7 +92,10 @@ function Shell() {
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
-      <TopBar />
+      <div className="appbar">
+        <GlobalNav />
+        <LocalNav />
+      </div>
       <main id="main" className="main">
         <Routes>
           <Route path="/" element={<TodayPage />} />
@@ -100,7 +107,6 @@ function Shell() {
           <Route path="/people" element={<Guard need="users"><PeoplePage /></Guard>} />
           <Route path="*" element={<NotFound />} />
         </Routes>
-        <Footer />
       </main>
       <Panels />
     </>
@@ -109,7 +115,7 @@ function Shell() {
 
 function Gate() {
   const { session, checking } = useAuth()
-  if (checking) return <div className="boot"><div className="boot-card"><h1 className="wordmark">FORESIGHT</h1><p className="muted">Checking your sign-in…</p></div></div>
+  if (checking) return <div className="boot"><div className="boot-card"><h1 className="boot-brand"><Logo /><span className="wordmark">Foresight</span></h1><p className="muted">Checking your sign-in…</p></div></div>
   if (!session) return <LoginPage />
   // a fresh lane state (and chat) for each person who signs in
   return (

@@ -8,7 +8,13 @@ export const LATE_AT = 0.4
 export const ATTENTION_AT = 0.25
 
 export const riskLevel = (p: number): RiskLevel => (p >= LATE_AT ? 'late' : p >= WATCH_AT ? 'watch' : 'ok')
-export const riskWord: Record<RiskLevel, string> = { ok: 'On track', watch: 'Watch', late: 'Likely late' }
+export const riskWord: Record<RiskLevel, string> = { ok: 'On track', watch: 'Some risk', late: 'Likely late' }
+/** The legend wording, with the thresholds spelled out, used wherever the three colours appear. */
+export const riskRange: Record<RiskLevel, string> = {
+  ok: `under ${WATCH_AT * 100}% chance of being late`,
+  watch: `${WATCH_AT * 100}–${LATE_AT * 100}% chance`,
+  late: `over ${LATE_AT * 100}% chance`,
+}
 
 export type Stage = 'booked' | 'waiting_part' | 'in_bay' | 'done' | 'cancelled' | 'no_show'
 export const stageWord: Record<Stage, string> = {

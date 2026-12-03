@@ -10,7 +10,8 @@ export type Panel =
   | { kind: 'report'; preset?: { kind?: ReportKind; jobId?: string } }
   | { kind: 'compare' }
   | { kind: 'optimise' }
-  | { kind: 'shortcuts' }
+  | { kind: 'help' }
+  | { kind: 'search' }
 
 interface LaneContextValue {
   state: LaneState | null

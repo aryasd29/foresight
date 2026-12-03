@@ -2,10 +2,10 @@ import { Dialog } from '../../components/ui/Overlay'
 import { useLoadedLane } from '../../state/LaneContext'
 
 const ROWS: [string, string, (v: number) => string][] = [
-  ['Expected late pickups', 'Cars late', v => v.toFixed(1)],
-  ['Bay-hours blocked waiting for parts', 'Bay hours lost waiting for parts', v => v.toFixed(1)],
+  ['Expected late pickups', 'Expected late cars', v => v.toFixed(1)],
+  ['Bay-hours blocked waiting for parts', 'Bay hours waiting on parts', v => v.toFixed(1)],
   ['Customers surprised by a delay', 'Customers surprised by a delay', v => v.toFixed(1)],
-  ['Chance every promise is kept', 'Chance every car is on time', v => `${Math.round(v)}%`],
+  ['Chance every promise is kept', 'Chance all cars are on time', v => `${Math.round(v)}%`],
 ]
 
 /** The same day, with the same problems, replayed with and without Foresight. */
@@ -15,7 +15,7 @@ export function CompareDialog() {
     <Dialog title="With and without re-planning" onClose={close} wide>
       {!compare ? <div className="skeleton" style={{ height: 220 }} aria-label="Simulating both versions of the day" /> : (
         <>
-          <p className="muted">Both versions of today hit the same problems. One had Foresight; the other had no re-planning, no part transfers and no early messages. Each was simulated 1,000 times.</p>
+          <p className="muted">Today's bookings and problems, simulated 1,000 times two ways: with Foresight's changes, and with no re-planning, no part transfers and no early messages to customers. Shorter bars are better, except for the last row.</p>
           <div className="duel">
             {ROWS.map(([key, label, show]) => {
               const r = compare.rows.find(x => x.label === key)

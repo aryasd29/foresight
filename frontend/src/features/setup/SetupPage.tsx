@@ -1,13 +1,28 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
-import { Plate, StageBadge } from '../../components/ui/Badges'
+import { Plate } from '../../components/ui/Badges'
+import { Icon } from '../../components/ui/Icon'
 import { fmt, fromInput, toInput } from '../../lib/format'
 import { carRows } from '../../lib/risk'
 import { useLoadedLane } from '../../state/LaneContext'
 
 const NEW_BOOKING = { car: '', customer: '', type: 'oil', appointment: '09:00', promised: '12:00', part_name: '', part_vendor: '', part_eta: '', part_sister_available: false }
 const NEW_TECH = { name: '', bay: '', ev_certified: false, shift_end: '18:00' }
+
+/** A file field that looks like the rest of the app and shows the chosen file's name. */
+function FilePick({ label, file, onPick }: { label: string; file: File | null; onPick: (f: File | null) => void }) {
+  return (
+    <label className="filepick">
+      <span className="filepick-label">{label}</span>
+      <span className="filepick-row">
+        <span className="btn"><Icon name="upload" size={16} />Choose file</span>
+        <span className={file ? 'filepick-name' : 'filepick-name muted'}>{file ? file.name : 'No file chosen'}</span>
+      </span>
+      <input type="file" accept=".csv,text/csv" className="sr-only" onChange={e => onPick(e.target.files?.[0] ?? null)} />
+    </label>
+  )
+}
 
 /** Where a day begins: choose the bookings, check the crew, add or remove cars. */
 export function SetupPage() {
@@ -17,6 +32,7 @@ export function SetupPage() {
   const [tech, setTech] = useState(NEW_TECH)
   const [bookingsFile, setBookingsFile] = useState<File | null>(null)
   const [techFile, setTechFile] = useState<File | null>(null)
+  const [confirming, setConfirming] = useState<'sample' | 'empty' | null>(null)
   const rows = carRows(state).sort((a, b) => a.job.appointment - b.job.appointment)
   const off = !!busy
   const startDay = (label: string, action: () => ReturnType<typeof api.state>, done: string) =>
@@ -26,27 +42,38 @@ export function SetupPage() {
     <div className="page">
       <header className="page-head">
         <h1>Set up the day</h1>
-        <p>Starting a new day resets the workshop clock to 8:00 AM. Changes save automatically.</p>
+        <p>Choose today's bookings, then check who is working. Starting a new day resets workshop time to 8:00 AM.</p>
       </header>
 
       <section className="starts" aria-label="Start a day">
-        <button className="start" disabled={off} onClick={() => startDay('Loading the sample day', api.loadSampleDay, 'Sample day loaded')}>
-          <b>Use the sample day</b><span>14 bookings across 5 bays.</span>
-        </button>
-        <button className="start" disabled={off} onClick={() => run('Starting an empty day', api.startEmptyDay, 'Empty day started')}>
-          <b>Start an empty day</b><span>Keeps your technicians. Add bookings one at a time below.</span>
-        </button>
+        <div className="start">
+          <b>Use the sample day</b><span>14 bookings across 5 bays, with a late part and a busy afternoon. Best for a first look.</span>
+          {confirming === 'sample' ? (
+            <div className="start-confirm"><span>This replaces today's bookings and resets workshop time.</span>
+              <div className="form-actions"><button className="btn" onClick={() => setConfirming(null)}>Cancel</button>
+                <button className="btn btn-primary" disabled={off} onClick={() => { setConfirming(null); startDay('Loading the sample day', api.loadSampleDay, 'Sample day loaded') }}>Replace</button></div></div>
+          ) : <button className="btn" disabled={off} onClick={() => setConfirming('sample')}>Load sample day</button>}
+        </div>
+        <div className="start">
+          <b>Start an empty day</b><span>Keeps your technicians and clears the bookings. Add bookings one at a time below.</span>
+          {confirming === 'empty' ? (
+            <div className="start-confirm"><span>This removes all of today's bookings and resets workshop time.</span>
+              <div className="form-actions"><button className="btn" onClick={() => setConfirming(null)}>Cancel</button>
+                <button className="btn btn-primary" disabled={off} onClick={() => { setConfirming(null); run('Starting an empty day', api.startEmptyDay, 'Empty day started') }}>Clear bookings</button></div></div>
+          ) : <button className="btn" disabled={off} onClick={() => setConfirming('empty')}>Start empty day</button>}
+        </div>
         <form className="start start-upload" onSubmit={e => { e.preventDefault(); if (bookingsFile) startDay('Reading your file', () => api.uploadDay(bookingsFile, techFile), 'Your day is loaded') }}>
           <b>Upload a spreadsheet</b>
-          <span>A CSV export of today's bookings. <a href="/api/day/template.csv" target="_blank" rel="noreferrer">Download the template</a></span>
-          <label className="file">Bookings file<input type="file" accept=".csv,text/csv" onChange={e => setBookingsFile(e.target.files?.[0] ?? null)} /></label>
-          <label className="file">Technicians file, optional<input type="file" accept=".csv,text/csv" onChange={e => setTechFile(e.target.files?.[0] ?? null)} /></label>
+          <span>Today's bookings exported from your DMS as CSV. <a href="/api/day/template.csv" target="_blank" rel="noreferrer">Download the template</a> to see the columns.</span>
+          <FilePick label="Bookings (CSV)" file={bookingsFile} onPick={setBookingsFile} />
+          <FilePick label="Technicians (CSV, optional)" file={techFile} onPick={setTechFile} />
           <button className="btn btn-primary" disabled={off || !bookingsFile}>Upload and forecast</button>
         </form>
       </section>
 
       <section className="card">
         <header className="card-head"><h2>Technicians</h2><span className="muted">{state.technicians.length} on today's roster</span></header>
+        <p className="card-lede">Changes save as soon as you make them. Only EV-certified technicians are given EV work.</p>
         <div className="table-scroll">
           <table className="table">
             <thead><tr><th>Name</th><th>Bay</th><th>Works on EVs</th><th>Leaves at</th><th>Cars today</th><th /></tr></thead>
@@ -110,15 +137,13 @@ export function SetupPage() {
         {rows.length === 0 ? <p className="empty">No bookings yet. Add one above, upload a spreadsheet, or load the sample day.</p> : (
           <div className="table-scroll">
             <table className="table">
-              <thead><tr><th>Repair order</th><th>Car</th><th>Work</th><th>Arrives</th><th>Promised</th><th>Waiting for</th><th>With</th><th>Stage</th><th /></tr></thead>
-              <tbody>{rows.map(({ job: j, techName, stage }) => (
+              <thead><tr><th>Repair order</th><th>Car</th><th>Work</th><th>Arrives</th><th>Promised</th><th>Part</th><th /></tr></thead>
+              <tbody>{rows.map(({ job: j, techName }) => (
                 <tr key={j.id}>
                   <td><Plate ro={j.ro_number} /></td>
                   <td><b>{j.car}</b><br /><span className="muted">{j.customer}</span></td>
                   <td>{j.label}</td><td>{fmt(j.appointment)}</td><td>{fmt(j.promised)}</td>
-                  <td>{j.part ? <>{j.part.name}<br /><span className="muted">{j.part.source === 'sister' ? state.sister_store : j.part.vendor}, {fmt(j.part.eta)}</span></> : <span className="muted">Nothing</span>}</td>
-                  <td>{techName ?? <span className="muted">Nobody</span>}</td>
-                  <td><StageBadge stage={stage} /></td>
+                  <td>{j.part ? <>{j.part.name}<br /><span className="muted">{j.part.source === 'sister' ? state.sister_store : j.part.vendor}, {fmt(j.part.eta)}</span></> : <span className="muted">—</span>}</td>
                   <td className="cell-action">{j.status === 'scheduled' && techName &&
                     <button className="link-btn" disabled={off} onClick={() => run('Removing the booking', () => api.removeBooking(j.id), 'Booking removed')}>Remove</button>}</td>
                 </tr>

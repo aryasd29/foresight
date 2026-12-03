@@ -1,18 +1,27 @@
-/* Tables and the toolbar above them. */
+/* Tables and the toolbar above them: hairline rows, no header fill. */
 .table-scroll { overflow-x: auto; }
-.table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-.table th, .table td { padding: 11px var(--s4); text-align: left; vertical-align: middle; white-space: nowrap; border-bottom: 1px solid var(--line); }
-.table thead th { font-size: var(--text-xs); font-weight: 600; color: var(--muted); background: var(--surface-2); position: sticky; top: 0; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--text-md); }
+.table th, .table td { padding: 12px var(--s4); text-align: left; vertical-align: middle; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.table thead th { padding-top: 14px; padding-bottom: 10px; font-family: var(--font-display); font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); background: var(--surface); position: sticky; top: 0; }
 .table tbody tr:last-child td { border-bottom: 0; }
-.table td .muted { font-size: var(--text-xs); }
-.table td input[type="time"] { min-height: 34px; width: 130px; }
-.table-click tbody tr { cursor: pointer; }
+.table td .muted { font-size: var(--text-sm); }
+.table td input[type="time"] { min-height: 34px; width: 130px; font-size: var(--text-md); border-radius: var(--r-sm); }
+.table select { min-height: 34px; width: auto; font-size: var(--text-md); border-radius: var(--r-sm); }
+.table-click tbody tr { cursor: pointer; transition: background-color 0.15s; }
 .table-click tbody tr:hover, .table-click tbody tr:focus-visible { background: var(--surface-2); }
 .table-click tbody tr:focus-visible { outline-offset: -2px; }
+.card-flush .table th:first-child, .card-flush .table td:first-child { padding-left: 24px; }
+.card-flush .table th:last-child, .card-flush .table td:last-child { padding-right: 24px; }
 .cell-action { text-align: right; }
 .cell-quick { color: var(--ok); font-weight: 600; } .cell-slow { color: var(--late); font-weight: 600; } .cell-none { color: var(--dim); }
 .card:not(.card-flush) .table th:first-child, .card:not(.card-flush) .table td:first-child { padding-left: 0; }
+.card:not(.card-flush) .table th:last-child, .card:not(.card-flush) .table td:last-child { padding-right: 0; }
 
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3) var(--s5); flex-wrap: wrap; }
-.toolbar-right { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; }
+.toolbar-right { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
 .toolbar-right .input-icon { width: 220px; }
+@container (max-width: 860px) {
+  .table th, .table td { padding-inline: 10px; }
+  .card-flush .table th:first-child, .card-flush .table td:first-child { padding-left: 16px; }
+  .card-flush .table th:last-child, .card-flush .table td:last-child { padding-right: 16px; }
+}

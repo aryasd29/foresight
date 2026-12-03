@@ -34,7 +34,6 @@ export function Attention() {
     <section className="card">
       <header className="card-head">
         <h2>At risk</h2>
-        {risky.length > 0 && <span className="count">{risky.length}</span>}
       </header>
       {risky.length === 0 ? (
         <p className="all-clear"><Icon name="check" size={16} />No cars at risk.</p>
@@ -53,7 +52,7 @@ export function Attention() {
                 {fix && canFix && (
                   <div className="alert-fix">
                     <span><span className="muted">Suggested fix</span>{fix.title}</span>
-                    <button className="btn btn-primary" disabled={!!busy} onClick={() => apply(fi)}>Do it</button>
+                    <button className="btn btn-primary" disabled={!!busy} onClick={() => apply(fi)}>Apply</button>
                   </div>
                 )}
               </li>
@@ -67,7 +66,7 @@ export function Attention() {
           <ul className="extras">
             {extras.map(({ r, i }) => (
               <li key={i}><span><b>{r.title}</b><span className="muted">{r.why}</span></span>
-                <button className="btn" disabled={!!busy} onClick={() => apply(i)}>Do it</button></li>
+                <button className="btn" disabled={!!busy} onClick={() => apply(i)}>Apply</button></li>
             ))}
           </ul>
         </details>

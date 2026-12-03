@@ -1,91 +1,120 @@
-/* Design tokens.
-   Near-black surfaces, one cyan for anything you can act on (and for "on track"), amber for watch,
-   red for likely late. Numbers are set in a monospace so they never jump. */
+/* Design tokens for the Foresight app, themed like a car's instrument panel at night.
+   Asphalt-dark pages, gunmetal panels, one instrument cyan for anything you can act on
+   (it matches the logo's arc), and dashboard warning-lamp green, amber and red for risk only.
+   Headings and dials use Saira Semi Condensed, text uses Manrope, the workshop clock uses
+   JetBrains Mono like a digital dash clock. The FORESIGHT wordmark keeps Molgan
+   (see public/fonts/README.txt). */
 :root {
-  /* Day mode */
-  --bg: #E9ECF0;
+  /* Day mode: showroom daylight */
+  --bg: #EDF1F5;
   --surface: #FFFFFF;
-  --surface-2: #F4F5F7;
-  --surface-3: #E8EAEE;
-  --line: #DDE0E6;
-  --line-strong: #C3C8D1;
-  --ink: #14161A;
-  --ink-2: #3A3F48;
-  --muted: #5C636F;
-  --dim: #8A909C;
+  --surface-2: #F3F6F9;
+  --surface-3: #E2E8EF;
+  --field: #FFFFFF;
+  --line: #DAE1E9;
+  --line-strong: #BDC8D4;
+  --ink: #0D1620;
+  --ink-2: #2D3A48;
+  --muted: #5B6878;
+  --dim: #6A7687;
+  --inverse: #0D1620;
+  --on-inverse: #EEF2F6;
+  --chrome: #FFFFFF;
+  --chrome-line: #DDE3EA;
+  --nav-ink: #3A4756;
+  --card-line: rgba(13, 30, 50, 0.08);
+  --scrim: rgba(10, 18, 28, 0.36);
+  --lane-mark: #C9D2DC;
 
-  /* Asphalt: the top bar and instrument cluster stay dark in both modes */
-  --asphalt: #14161A;
-  --asphalt-2: #1F2228;
-  --asphalt-3: #2D3139;
-  --asphalt-line: #3B4049;
-  --on-asphalt: #F2F3F5;
-  --on-asphalt-muted: #A5ABB6;
-  --cluster-edge: transparent;
+  /* The single action colour: instrument cyan */
+  --accent: #0A7EA4;
+  --accent-hover: #0B8DB6;
+  --accent-ink: #FFFFFF;
+  --accent-text: #08708F;
+  --accent-soft: #E1F4FA;
+  --glow: rgba(10, 126, 164, 0.28);
+  /* the digital clock is always a dark display, in either mode */
+  --lcd: #0B1118;
+  --lcd-ink: #5FE0F7;
+  /* the logo keeps its original colours */
+  --logo-arc: #0A87AD;
+  --logo-ring: #C7C7CC;
 
-  /* The single action colour */
-  --marking: #0A87AD;
-  --marking-hover: #0B9BC6;
-  --marking-ink: #FFFFFF;
+  /* Risk only: dashboard warning lamps */
+  --ok: #13794A;      --ok-bg: #E3F6EC;    --ok-line: #B3E3C9;   --ok-lamp: #1FB36A;
+  --watch: #9A5A00;   --watch-bg: #FFF3DC; --watch-line: #F5D28F; --watch-lamp: #F59E0B;
+  --late: #C21F2A;    --late-bg: #FDECEC;  --late-line: #F6C2C2;  --late-lamp: #EF3B32;
+  --info-lamp: #2F7BEA;
+  --parts-lamp: #9B5DE5;
+  --switch-on: var(--accent);
+  --switch-off: #D5DCE4;
 
-  /* Tell-tales: risk only */
-  --ok: #08708F;      --ok-bg: #E0F3F9;    --ok-line: #9ED4E6;   --ok-lamp: #12A7D1;
-  --watch: #9A5808;   --watch-bg: #FCEED6; --watch-line: #EAC185; --watch-lamp: #E8930C;
-  --late: #BC2B31;    --late-bg: #FBE5E5;  --late-line: #EAA3A6;  --late-lamp: #E0383F;
-  --info-lamp: #2F6FC4;
-  --parts-lamp: #6D4FCB;
-
-  /* Type: Saira Semi Condensed for headings (gauge lettering), Manrope for reading, JetBrains Mono for numbers.
-     The wordmark uses Molgan when it is present (see public/fonts/README.txt), with Saira as the fallback. */
-  --font-display: "Saira Semi Condensed", "Bahnschrift SemiBold Condensed", "Arial Narrow", sans-serif;
-  --font-body: "Manrope", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
-  --font-mark: "Molgan", "Saira Semi Condensed", sans-serif;
-  --text-xs: 0.8125rem;   /* 13 */
+  /* Type */
+  --font-body: "Manrope Variable", system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Saira Semi Condensed", "Manrope Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
+  --font-mark: "Molgan", var(--font-display);
+  --text-xs: 0.75rem;     /* 12 */
   --text-sm: 0.875rem;    /* 14 */
-  --text-md: 1rem;        /* 16 */
-  --text-lg: 1.375rem;    /* 22, card titles */
-  --text-xl: 2.125rem;    /* 34, page titles */
-  --text-2xl: 2.75rem;    /* 44, the dial */
+  --text-md: 0.9375rem;   /* 15, interface text */
+  --text-lg: 1.0625rem;   /* 17 */
+  --text-xl: 1.3125rem;   /* 21 */
+  --text-2xl: 2rem;       /* 32, big readouts */
 
   /* Space, shape, depth */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px;
-  --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --r-xl: 10px;
-  --shadow-pop: 0 10px 30px rgba(20, 22, 26, 0.16);
-  --shadow-drawer: -12px 0 40px rgba(20, 22, 26, 0.18);
-  --page-width: 1320px;
-  --gutter: max(16px, env(safe-area-inset-left, 0px));
+  --r-sm: 8px; --r-md: 10px; --r-lg: 12px; --r-xl: 16px;
+  --pill: 980px;
+  --shadow-card: none;
+  --shadow-pop: 0 24px 60px -12px rgba(10, 20, 35, 0.28), 0 4px 14px rgba(10, 20, 35, 0.08);
+  --shadow-drawer: -24px 0 60px rgba(10, 20, 35, 0.2);
+  --page-width: 1600px;
+  --gutter: max(24px, env(safe-area-inset-left, 0px));
 
   color-scheme: light;
 }
 
-/* Night mode */
+/* Night mode, the default: a dashboard after dark */
 :root[data-theme="dark"] {
-  --bg: #07090C;
-  --surface: #101318;
-  --surface-2: #161A20;
-  --surface-3: #1F242C;
-  --line: #222831;
-  --line-strong: #353D48;
-  --ink: #EEF0F3;
-  --ink-2: #C8CCD4;
-  --muted: #9AA1AD;
-  --dim: #707784;
+  --bg: #090C11;
+  --surface: #11161E;
+  --surface-2: #18202A;
+  --surface-3: #212B37;
+  --field: #0C1117;
+  --line: #222C39;
+  --line-strong: #33414F;
+  --ink: #E9EEF4;
+  --ink-2: #C5CFDA;
+  --muted: #8E9BAA;
+  --dim: #6C7A8B;
+  --inverse: #E9EEF4;
+  --on-inverse: #0D1620;
+  --chrome: #0C1016;
+  --chrome-line: #1B232E;
+  --nav-ink: #95A3B3;
+  --card-line: rgba(140, 170, 200, 0.1);
+  --scrim: rgba(3, 6, 10, 0.66);
+  --lane-mark: #2C3846;
 
-  --asphalt: #06080A;
-  --asphalt-2: #10141A;
-  --asphalt-3: #222831;
-  --cluster-edge: #1E2833;
+  --accent: #22C3E6;
+  --accent-hover: #4DD3F0;
+  --accent-ink: #03131A;
+  --accent-text: #4FD2EF;
+  --accent-soft: #0B2731;
+  --glow: rgba(34, 195, 230, 0.45);
+  --logo-arc: #5BBAD6;
+  --logo-ring: #48484C;
 
-  --marking: #5BBAD6;
-  --marking-hover: #7DC9DF;
-  --marking-ink: #04161C;
+  --ok: #3BDB8A;      --ok-bg: #0F2A20;    --ok-line: #1D5A3D;   --ok-lamp: #2FD27E;
+  --watch: #FFB224;   --watch-bg: #2E2410; --watch-line: #6A4C12; --watch-lamp: #FFA412;
+  --late: #FF6B5E;    --late-bg: #34171A;  --late-line: #6B2A2A;  --late-lamp: #FF4434;
+  --info-lamp: #4D9DFF;
+  --parts-lamp: #B58CFF;
+  --switch-off: #2A3542;
 
-  --ok: #8CCBDD;      --ok-bg: #11222A;    --ok-line: #1F3B47;   --ok-lamp: #5BBAD6;
-  --watch: #FFC069;   --watch-bg: #2E2109; --watch-line: #5E4313;   --watch-lamp: #FFB547;
-  --late: #FF7F8A;    --late-bg: #36121A;  --late-line: #6B2330;    --late-lamp: #FF4D5E;
-
-  --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.5);
-  --shadow-drawer: -12px 0 40px rgba(0, 0, 0, 0.5);
+  --shadow-pop: 0 24px 60px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(140, 170, 200, 0.1);
+  --shadow-drawer: -24px 0 60px rgba(0, 0, 0, 0.6);
   color-scheme: dark;
 }
+
+@media (max-width: 560px) { :root { --gutter: max(16px, env(safe-area-inset-left, 0px)); } }

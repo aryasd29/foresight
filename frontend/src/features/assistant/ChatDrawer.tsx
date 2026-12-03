@@ -75,7 +75,7 @@ export function ChatDrawer() {
       <div className="chat">
         <div className="chat-status">
           <span className={`pulse${llm ? '' : ' pulse-off'}`} aria-hidden="true" />
-          <span>{llm ? `${health?.model ?? 'Language model'} · uses the live forecast` : 'No language model connected: built-in answers only'}</span>
+          <span title={health?.model ?? undefined}>{llm ? 'Answers use the live forecast' : 'No language model connected: built-in answers only'}</span>
           {chat.length > 0 && <button className="link-btn" onClick={newChat}>New chat</button>}
         </div>
         {chat.length === 0 && (

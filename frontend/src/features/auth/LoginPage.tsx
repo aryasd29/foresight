@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import { useAuth } from '../../state/AuthContext'
+import { Icon } from '../../components/ui/Icon'
+import { Logo } from '../../components/ui/Logo'
 import type { DemoAccount } from '../../types'
 
 const WHAT: Record<string, string> = {
@@ -25,16 +27,16 @@ export function LoginPage() {
     fn().catch(e => setError(e.message)).finally(() => setBusy(false))
   }
 
+  const initials = (name: string) => name.split(' ').map(x => x[0]).join('').slice(0, 2)
   return (
     <main className="login">
-      <section className="login-hero" aria-label="Foresight">
-        <h1 className="wordmark">FORESIGHT</h1>
-        <p>Dispatch planning for dealership service departments.</p>
-        <p className="login-small">Team Vortex · Tek-Qubit: Women of Impact 2026</p>
-      </section>
-      <section className="login-side">
+      <div className="login-wrap">
+        <header className="login-brand">
+          <span className="login-mark"><Logo size={44} /><span className="wordmark">Foresight</span></span>
+          <h1>Sign in</h1>
+          <p>Dispatch planning for dealership service departments.</p>
+        </header>
         <form className="login-box" onSubmit={e => { e.preventDefault(); go(() => signIn(email, password)) }}>
-          <h2>Sign in</h2>
           <div className="field"><label htmlFor="l-email">Work email</label>
             <input id="l-email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@dealership.com" /></div>
           <div className="field"><label htmlFor="l-pw">Password</label>
@@ -43,20 +45,22 @@ export function LoginPage() {
           <button className="btn btn-primary btn-lg" disabled={busy}>Sign in</button>
           {demo.length > 0 && (
             <>
-              <p className="muted login-or">Demo accounts</p>
-              <div className="demo-grid">
+              <p className="login-or">or try a demo account</p>
+              <div className="demo-list">
                 {demo.map(d => (
                   <button key={d.id} type="button" className="demo-acct" disabled={busy} onClick={() => go(() => demoSignIn(d.id))}>
-                    <b>{d.name}</b><span>{d.role_label} · {d.store}</span><span className="muted">{WHAT[d.role]}</span>
+                    <i className="avatar" aria-hidden="true">{initials(d.name)}</i>
+                    <span><b>{d.name}</b><span>{d.role_label} · {d.store}. {WHAT[d.role]}</span></span>
+                    <Icon name="chevron" size={16} />
                   </button>
                 ))}
               </div>
-              
             </>
           )}
           {health && !health.llm && <p className="form-note">No language model connected. The assistant will use built-in answers.</p>}
         </form>
-      </section>
+        <p className="login-small">Team Vortex · Tek-Qubit: Women of Impact 2026. A prototype: the dealership data is synthetic.</p>
+      </div>
     </main>
   )
 }

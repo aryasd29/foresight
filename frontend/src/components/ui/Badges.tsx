@@ -6,7 +6,7 @@ export function RiskBadge({ p, done }: { p: number; done?: boolean }) {
   if (done) return <span className="risk-quiet">Finished</span>
   const level = riskLevel(p)
   if (level === 'ok') return <span className="risk-quiet">{riskWord.ok}</span>
-  return <span className={`badge badge-${level}`}>{pct(p)} {riskWord[level].toLowerCase()}</span>
+  return <span className={`badge badge-${level}`} title={riskWord[level]}>{pct(p)} chance late</span>
 }
 
 export function StageBadge({ stage }: { stage: Stage }) {

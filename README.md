@@ -58,7 +58,7 @@ flowchart LR
     O --> P
     P --> S
     S --> UI[Web app<br/>Today · Cars · Workshop 3D · My day]
-    S --> A[Ask Foresight<br/>open model + 14 tools]
+    S --> A[Assistant<br/>open model + 14 tools]
     A -- proposes, never applies --> P
 ```
 
@@ -71,7 +71,7 @@ flowchart LR
 
 ![The workshop page: the live plan in 3D. Cars drive to their new bays when the plan changes.](docs/workshop.png)
 
-### Ask Foresight
+### The assistant
 
 The assistant is an open-source language model (OpenAI's open-weight gpt-oss-120b on Groq, or any model you run with Ollama) connected to Foresight through 14 tools:
 
@@ -83,7 +83,7 @@ The assistant is an open-source language model (OpenAI's open-weight gpt-oss-120
 
 Every number in an answer comes from a tool call, so the model can't invent a forecast. Only a service manager or admin can press **Apply**, the proposal expires after 15 minutes, and both the proposal and the approval go in the audit trail. Conversations remember context ("and what about the City?"). Each role only gets the tools it is allowed to use.
 
-If no model is configured or the model can't be reached, Ask Foresight says so plainly and answers common questions from built-in rules, labelled as such. It never pretends.
+If no model is configured or the model can't be reached, the assistant says so plainly and answers common questions from built-in rules, labelled as such. It never pretends.
 
 ---
 
@@ -135,11 +135,11 @@ The sign-in page has one-click buttons for these while `FORESIGHT_DEMO_LOGIN=1`.
 
 1. Sign in as **Neha**. Today shows 3 of 14 cars at risk. Select the **Creta**: its technician is slow on brake jobs and its supplier is often late.
 2. Press **Optimise today's plan**. The preview shows what would change (including backup pads for the Creta from the sister store) and the before and after numbers. Press **Apply this plan**.
-3. Press **+1 h** in the top bar.
+3. Press **+1 hr** next to **Workshop time**, at the top of the page.
 4. **Report a problem** → *A part is late* → Creta, 12:30 PM.
 5. **Report a problem** → *A car walked in*: Ioniq 5, EV diagnostics, promised 12:30 PM, urgent. Only Ravi works on EVs; watch the plan adjust and the cars drive to new places on **Workshop**.
-6. **Ask Foresight**: "What if Arjun leaves at 2 PM?", then "Find a better plan" and press **Apply**.
-7. **See the difference Foresight made.**
+6. Open the **Assistant**: "What if Arjun leaves at 2 PM?", then "Find a better plan" and press **Apply**.
+7. Press **Compare with no re-planning** on Today to see the difference Foresight made.
 8. Sign out and sign in as **Meena** to see a technician's day, then as **Vikram** to see People and the audit trail.
 
 ---
@@ -180,8 +180,8 @@ backend/
 frontend/src/
   state/               AuthContext (who is signed in), LaneContext (the day, actions, chat, panels)
   features/            auth, today, cars, job, report, optimise, assistant, workshop (three.js), myday, people, insights, setup
-  components/          top bar, badges, drawers and dialogs
-  styles/              tokens.css (colours, type, spacing), cockpit.css (top bar, sign-in, assistant and page styles)
+  components/          top bars, search, badges, drawers and dialogs
+  styles/              tokens.css (colours, type, spacing), shell.css (top bars and page frame), cockpit.css (sign-in, assistant and page styles)
 ```
 
 ## API
@@ -196,7 +196,7 @@ Interactive documentation is at http://localhost:8000/docs. The main routes:
 | POST | `/api/replan`, `/api/recommendations/{i}/apply`, `/api/moves` | manager, admin | Change the plan |
 | POST | `/api/events` | manager, admin; technician for own bay | Report a disruption |
 | POST | `/api/whatif` | manager, admin, viewer | Simulate a technician leaving early |
-| POST | `/api/chat`; `/api/assistant/actions/{id}/confirm` or `/reject` | all roles; confirm needs manager or admin | Ask Foresight and act on its proposals |
+| POST | `/api/chat`; `/api/assistant/actions/{id}/confirm` or `/reject` | all roles; confirm needs manager or admin | The assistant, and acting on its proposals |
 | GET, POST, PATCH, DELETE | `/api/users` ; GET `/api/audit` | admin | Accounts and the audit trail |
 
 ## Limits and next steps

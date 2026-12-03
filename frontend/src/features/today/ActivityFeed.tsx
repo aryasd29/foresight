@@ -24,13 +24,15 @@ export function ActivityList({ log, limit }: { log: LogEntry[]; limit?: number }
 
 export function ActivityFeed() {
   const { state, open } = useLoadedLane()
+  // moving the simulated clock is logged every time; the preview keeps to what actually happened
+  const recent = state.log.filter(e => !(e.agent === 'Event' && e.text.startsWith('Workshop time moved')))
   return (
     <section className="card">
       <header className="card-head">
         <h2>Activity</h2>
         <button className="link-btn" onClick={() => open({ kind: 'activity' })}>See all {state.log.length}</button>
       </header>
-      <ActivityList log={state.log} limit={4} />
+      <ActivityList log={recent} limit={4} />
     </section>
   )
 }

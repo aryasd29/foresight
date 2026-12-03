@@ -38,7 +38,6 @@ export function CarsPage() {
     <div className="page">
       <header className="page-head">
         <h1>Cars today</h1>
-        <p>{all.length} repair orders</p>
       </header>
       <div className="toolbar">
         <div className="segmented" role="tablist" aria-label="Filter">
@@ -62,13 +61,12 @@ export function CarsPage() {
         {rows.length === 0 ? <p className="empty">No cars match. Clear the search or choose another filter.</p> : (
           <div className="table-scroll">
             <table className="table table-click">
-              <thead><tr><th>Repair order</th><th>Car</th><th>Work</th><th>Technician</th><th>Promised</th><th>Likely ready</th><th>Stage</th><th>Risk</th></tr></thead>
+              <thead><tr><th>Car</th><th>Work</th><th>Technician</th><th>Promised</th><th>Likely ready</th><th>Stage</th><th>Risk</th></tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.job.id} tabIndex={0} onClick={() => open({ kind: 'job', id: r.job.id })}
                     onKeyDown={e => { if (e.key === 'Enter') open({ kind: 'job', id: r.job.id }) }}>
-                    <td><Plate ro={r.job.ro_number} /></td>
-                    <td><b>{r.job.car}</b>{r.job.urgent && <span className="tag tag-urgent">Urgent</span>}<br /><span className="muted">{r.job.customer}</span></td>
+                    <td><b>{r.job.car}</b>{r.job.urgent && <span className="tag tag-urgent">Urgent</span>}<br /><span className="muted">{r.job.customer} · <Plate ro={r.job.ro_number} /></span></td>
                     <td>{r.job.label}</td>
                     <td>{r.techName ? <>{r.techName}<br /><span className="muted">{r.bay}</span></> : <span className="muted">Not scheduled</span>}</td>
                     <td>{fmt(r.job.promised)}</td>

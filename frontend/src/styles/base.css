@@ -1,38 +1,47 @@
 /* Element defaults and a few utilities. */
+@font-face { font-family: "Molgan"; src: url("/fonts/molgan-regular.otf") format("opentype"); font-display: swap; }
+
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 400 var(--text-md)/1.5 var(--font-body);
-  font-variant-numeric: tabular-nums;
+  font: 400 var(--text-md)/1.47 var(--font-body);
+  letter-spacing: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 body.no-scroll { overflow: hidden; }
 h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
-h1, h2, h3 { font-family: var(--font-display); font-weight: 600; line-height: 1.12; text-wrap: balance; }
-h3 { font-size: 1.125rem; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; line-height: 1.15; letter-spacing: 0.005em; text-wrap: balance; }
+h3 { font-size: var(--text-lg); }
 a { color: inherit; text-underline-offset: 3px; }
 b { font-weight: 600; }
-code { font-size: 0.9em; background: var(--surface-3); padding: 1px 6px; border-radius: var(--r-sm); }
+code { font: 0.9em var(--font-mono); background: var(--surface-3); padding: 1px 6px; border-radius: 6px; }
 kbd {
-  font: 600 var(--text-xs)/1 var(--font-body);
-  min-width: 22px; padding: 4px 6px; text-align: center; display: inline-block;
-  border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--r-sm); background: var(--surface);
+  font: 500 0.6875rem/1 var(--font-mono);
+  min-width: 20px; padding: 3px 6px; text-align: center; display: inline-block;
+  border-radius: 6px; background: var(--surface-3); color: var(--muted);
 }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
-:focus-visible { outline: 2px solid var(--marking); outline-offset: 2px; }
-::selection { background: var(--marking); color: var(--marking-ink); }
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+
+/* numbers line up and never jump */
+.mono, .table, .badge, .readouts dd, .facts dd, .car-risk, .lane-hours, .feed-meta time, .duel-bars, .opt-nums, .noshow b, .trait b, .lnav-time { font-variant-numeric: tabular-nums; }
+.ro { font-variant-numeric: normal; }
+.wordmark { font-family: var(--font-mark); font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; }
 
 .muted { color: var(--muted); }
 .icon { flex: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.skip { position: absolute; left: var(--gutter); top: -60px; z-index: 100; background: var(--marking); color: var(--marking-ink); padding: 8px 14px; border-radius: var(--r-md); font-weight: 600; }
+.skip { position: absolute; left: var(--s4); top: -60px; z-index: 100; background: var(--accent); color: var(--accent-ink); padding: 8px 16px; border-radius: var(--pill); font-weight: 600; }
 .skip:focus { top: 8px; }
-.inline-error { color: var(--late); }
+.inline-error { color: var(--late); font-size: var(--text-sm); }
 .empty { padding: var(--s8) var(--s5); text-align: center; color: var(--muted); }
 
 .skeleton {
@@ -42,7 +51,14 @@ button:disabled { cursor: not-allowed; }
 }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @keyframes spin { to { transform: rotate(360deg); } }
+@keyframes fade { from { opacity: 0; } }
+
+/* The logo's needle can move, like a gauge waking up. Its resting position is the logo as drawn. */
+.logo-needle { transform-box: view-box; transform-origin: 20px 20px; }
+@keyframes rev { 0% { transform: none; } 35% { transform: rotate(-150deg); } 75% { transform: rotate(38deg); } 100% { transform: none; } }
+@keyframes idle-rev { 0%, 100% { transform: rotate(-120deg); } 50% { transform: rotate(30deg); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+[data-autofocus][tabindex="-1"]:focus { outline: none; }

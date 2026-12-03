@@ -1,10 +1,17 @@
 import { Plate, RiskBadge, StageBadge } from '../../components/ui/Badges'
+import { GettingStarted, type Step } from '../../components/layout/GettingStarted'
 import { Icon } from '../../components/ui/Icon'
 import { fmt } from '../../lib/format'
 import { stageOf } from '../../lib/risk'
 import { useAuth } from '../../state/AuthContext'
 import { useLoadedLane } from '../../state/LaneContext'
 import type { ReportKind } from '../../types'
+
+const TECH: Step[] = [
+  { title: 'Your current car is at the top', text: 'It shows the promised time and when the forecast expects you to finish.' },
+  { title: 'Report changes in one tap', text: 'Needs more time, part is late, part arrived. Your service manager sees it at once.' },
+  { title: 'Up next is your queue', text: 'Cars are listed in the order you will work on them, with any part you are waiting for.' },
+]
 
 /** A technician's own view: the car in the bay, what comes next, and three buttons to report a problem. */
 export function MyDayPage() {
@@ -32,6 +39,7 @@ export function MyDayPage() {
         <h1>Hi {first}</h1>
         <p>{me.bay} · {jobs.length} car{jobs.length === 1 ? '' : 's'} today · {done} finished · your shift ends at {fmt(me.shift_end)}</p>
       </header>
+      <GettingStarted id="technician" steps={TECH} />
 
       <section className="card myday-now" aria-label="In your bay">
         <span className="kicker">In your bay now</span>
@@ -73,8 +81,8 @@ export function MyDayPage() {
                   {j.part && (
                     <div className="myday-part">
                       <span className="muted">{j.part.name}, due {fmt(j.part.eta)}</span>
-                      <button className="link-btn" onClick={() => report('part_delay', j.id)}>Late?</button>
-                      {stageOf(j, state.clock) === 'waiting_part' && <button className="link-btn" onClick={() => report('part_arrived', j.id)}>Arrived</button>}
+                      <button className="link-btn" onClick={() => report('part_delay', j.id)}>Part is late</button>
+                      {stageOf(j, state.clock) === 'waiting_part' && <button className="link-btn" onClick={() => report('part_arrived', j.id)}>Part arrived</button>}
                     </div>
                   )}
                 </li>
@@ -83,7 +91,6 @@ export function MyDayPage() {
           </ul>
         </section>
       )}
-      <p className="form-note">Reports go to the service manager and update the forecast.</p>
     </div>
   )
 }

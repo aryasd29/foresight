@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { fmt, pct } from '../../lib/format'
-import { riskLevel, stageOf } from '../../lib/risk'
+import { pct } from '../../lib/format'
+import { riskLevel, riskWord, stageOf } from '../../lib/risk'
 import { useLoadedLane } from '../../state/LaneContext'
 import type { Workshop } from './scene'
 
@@ -43,7 +43,7 @@ export function WorkshopPage() {
     <div className="page page-wide">
       <header className="page-head">
         <h1>Workshop</h1>
-        <p>Live plan at {fmt(state.clock)}. Drag to rotate, scroll to zoom, click a car to open it.</p>
+        <p>Drag to rotate, scroll to zoom, click a car to open it.</p>
       </header>
       <div className="ws-wrap" ref={wrap}>
         <canvas ref={canvas} className="ws-canvas" aria-label="3D view of the workshop. The same information is listed below the view." />
@@ -51,7 +51,7 @@ export function WorkshopPage() {
         {status === 'loading' && <div className="ws-msg">Opening the workshop…</div>}
         {status === 'nogl' && <div className="ws-msg">This browser can't draw 3D. Everything shown here is also on <Link to="/">Today</Link> and in the list below.</div>}
         <ul className="ws-key" aria-hidden="true">
-          <li><i className="lamp lamp-ok" />On track</li><li><i className="lamp lamp-watch" />Watch</li><li><i className="lamp lamp-late" />Likely late</li>
+          <li><i className="lamp lamp-ok" />{riskWord.ok}</li><li><i className="lamp lamp-watch" />{riskWord.watch}</li><li><i className="lamp lamp-late" />{riskWord.late}</li>
         </ul>
       </div>
       <section className="card">
@@ -61,7 +61,7 @@ export function WorkshopPage() {
             <li key={t.id}>
               <span className={`lamp lamp-${job ? riskLevel(p) : 'idle'}`} aria-hidden="true" />
               <b>{t.bay}</b><span>{t.name}</span>
-              {job ? <button className="link-btn" onClick={() => open({ kind: 'job', id: job.id })}>{job.car}, {job.label} · {pct(p)} late risk</button>
+              {job ? <button className="link-btn" onClick={() => open({ kind: 'job', id: job.id })}>{job.car}, {job.label} · {pct(p)} chance late</button>
                 : <span className="muted">{state.clock >= t.shift_end ? 'Shift over' : 'Free'}</span>}
             </li>
           ))}

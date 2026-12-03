@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { Icon } from './Icon'
 
 /** Shared behaviour for drawers and dialogs: Escape closes, focus moves in and returns on close. */
-function useOverlay(onClose: () => void) {
+export function useOverlay(onClose: () => void) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null

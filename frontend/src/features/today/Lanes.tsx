@@ -1,4 +1,5 @@
 import { fmt, pct } from '../../lib/format'
+import { RiskLegend } from '../../components/ui/Legend'
 import { riskLevel } from '../../lib/risk'
 import { useLoadedLane } from '../../state/LaneContext'
 
@@ -13,9 +14,7 @@ export function Lanes() {
     <section className="card">
       <header className="card-head">
         <h2>Service lanes</h2>
-        <ul className="legend" aria-label="Colours">
-          <li><i className="lamp lamp-ok" />On track</li><li><i className="lamp lamp-watch" />Watch</li><li><i className="lamp lamp-late" />Likely late</li><li><i className="legend-hatch" />In bay</li><li><i className="legend-now" />Now</li>
-        </ul>
+        <RiskLegend extra />
       </header>
       <div className="lanes-scroll">
         <div className="lanes">
