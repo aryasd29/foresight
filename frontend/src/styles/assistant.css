@@ -1,7 +1,7 @@
 /* Ask Foresight. */
 .chat { display: grid; gap: var(--s3); align-content: start; }
 .chat-intro { display: grid; gap: var(--s2); font-size: var(--text-sm); }
-.bubble { max-width: 92%; padding: 10px 14px; border-radius: 14px; font-size: var(--text-sm); }
+.bubble { max-width: 92%; padding: 10px 14px; border-radius: var(--r-lg); font-size: var(--text-sm); }
 .bubble p + p, .bubble ul, .bubble ol { margin-top: 6px; }
 .bubble ul, .bubble ol { padding-left: 18px; display: grid; gap: 3px; }
 .bubble ul { list-style: disc; } .bubble ol { list-style: decimal; }

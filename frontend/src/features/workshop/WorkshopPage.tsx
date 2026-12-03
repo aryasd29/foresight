@@ -43,7 +43,7 @@ export function WorkshopPage() {
     <div className="page page-wide">
       <header className="page-head">
         <h1>Workshop</h1>
-        <p>The floor at {fmt(state.clock)}, drawn from the live plan. Drag to turn, scroll to zoom, select a car to open it. When the plan changes, the cars drive to their new places.</p>
+        <p>Live plan at {fmt(state.clock)}. Drag to rotate, scroll to zoom, click a car to open it.</p>
       </header>
       <div className="ws-wrap" ref={wrap}>
         <canvas ref={canvas} className="ws-canvas" aria-label="3D view of the workshop. The same information is listed below the view." />

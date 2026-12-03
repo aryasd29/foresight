@@ -56,7 +56,7 @@ export function TopBar() {
               <button disabled={!!busy || dayOver} onClick={() => advance(60)} title="Move the workshop clock forward 1 hour">+1 h</button>
             </>}
           </div>
-          <button className="ask-pill" onClick={() => open({ kind: 'chat' })}><Icon name="spark" size={16} />Ask Foresight<kbd>A</kbd></button>
+          <button className="ask-pill" onClick={() => open({ kind: 'chat' })}><Icon name="chat" size={16} />Assistant<kbd>A</kbd></button>
           <button className="icon-btn on-dark" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to day mode' : 'Switch to night mode'} title={theme === 'dark' ? 'Day mode' : 'Night mode'}>
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>

@@ -1,6 +1,6 @@
 /* Design tokens.
-   A night-time instrument cluster: near-black asphalt, one cyan for anything you can act on (and for
-   "on track"), amber for watch, red for likely late. Numbers are set in a monospace so they never jump. */
+   Near-black surfaces, one cyan for anything you can act on (and for "on track"), amber for watch,
+   red for likely late. Numbers are set in a monospace so they never jump. */
 :root {
   /* Day mode */
   --bg: #E9ECF0;
@@ -23,11 +23,10 @@
   --on-asphalt-muted: #A5ABB6;
   --cluster-edge: transparent;
 
-  /* Road marking: the single action colour */
+  /* The single action colour */
   --marking: #0A87AD;
   --marking-hover: #0B9BC6;
   --marking-ink: #FFFFFF;
-  --glow: rgba(10, 135, 173, 0.25);
 
   /* Tell-tales: risk only */
   --ok: #08708F;      --ok-bg: #E0F3F9;    --ok-line: #9ED4E6;   --ok-lamp: #12A7D1;
@@ -51,7 +50,7 @@
 
   /* Space, shape, depth */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px;
-  --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-xl: 20px;
+  --r-sm: 4px; --r-md: 6px; --r-lg: 8px; --r-xl: 10px;
   --shadow-pop: 0 10px 30px rgba(20, 22, 26, 0.16);
   --shadow-drawer: -12px 0 40px rgba(20, 22, 26, 0.18);
   --page-width: 1320px;
@@ -78,12 +77,11 @@
   --asphalt-3: #222831;
   --cluster-edge: #1E2833;
 
-  --marking: #3FD5FF;
-  --marking-hover: #7CE3FF;
-  --marking-ink: #00151C;
-  --glow: rgba(63, 213, 255, 0.28);
+  --marking: #5BBAD6;
+  --marking-hover: #7DC9DF;
+  --marking-ink: #04161C;
 
-  --ok: #6FDDFF;      --ok-bg: #0A2630;    --ok-line: #134657;   --ok-lamp: #3FD5FF;
+  --ok: #8CCBDD;      --ok-bg: #11222A;    --ok-line: #1F3B47;   --ok-lamp: #5BBAD6;
   --watch: #FFC069;   --watch-bg: #2E2109; --watch-line: #5E4313;   --watch-lamp: #FFB547;
   --late: #FF7F8A;    --late-bg: #36121A;  --late-line: #6B2330;    --late-lamp: #FF4D5E;
 

@@ -33,14 +33,11 @@ export function Attention() {
   return (
     <section className="card">
       <header className="card-head">
-        <h2>Needs your attention</h2>
+        <h2>At risk</h2>
         {risky.length > 0 && <span className="count">{risky.length}</span>}
       </header>
       {risky.length === 0 ? (
-        <div className="clear-road">
-          <Icon name="check" size={22} />
-          <div><b>Clear road ahead</b><span>Every car has a good chance of being ready on time. Foresight checks again after every change.</span></div>
-        </div>
+        <p className="all-clear"><Icon name="check" size={16} />No cars at risk.</p>
       ) : (
         <ul className="alerts">
           {risky.map(([id, f]) => {
@@ -66,7 +63,7 @@ export function Attention() {
       )}
       {extras.length > 0 && canFix && (
         <details className="more">
-          <summary>{extras.length} more way{extras.length > 1 ? 's' : ''} to tighten the day</summary>
+          <summary>{extras.length} more suggested change{extras.length > 1 ? 's' : ''}</summary>
           <ul className="extras">
             {extras.map(({ r, i }) => (
               <li key={i}><span><b>{r.title}</b><span className="muted">{r.why}</span></span>

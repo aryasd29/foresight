@@ -38,7 +38,7 @@ export function CarsPage() {
     <div className="page">
       <header className="page-head">
         <h1>Cars today</h1>
-        <p>{all.length} repair orders. Select a row for the full story of that car.</p>
+        <p>{all.length} repair orders</p>
       </header>
       <div className="toolbar">
         <div className="segmented" role="tablist" aria-label="Filter">

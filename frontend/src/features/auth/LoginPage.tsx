@@ -28,13 +28,8 @@ export function LoginPage() {
   return (
     <main className="login">
       <section className="login-hero" aria-label="Foresight">
-        <svg className="login-dial" viewBox="0 0 200 120" aria-hidden="true">
-          <path d="M20 105a80 80 0 0 1 160 0" className="login-dial-track" />
-          <path d="M20 105a80 80 0 0 1 118-70" className="login-dial-value" />
-          <circle cx="138" cy="35" r="7" className="login-dial-tip" />
-        </svg>
         <h1 className="wordmark">FORESIGHT</h1>
-        <p>Predictive dispatch for dealership service. Foresight forecasts which cars will miss their promised time, suggests a better plan, and waits for your approval.</p>
+        <p>Dispatch planning for dealership service departments.</p>
         <p className="login-small">Team Vortex · Tek-Qubit: Women of Impact 2026</p>
       </section>
       <section className="login-side">
@@ -48,7 +43,7 @@ export function LoginPage() {
           <button className="btn btn-primary btn-lg" disabled={busy}>Sign in</button>
           {demo.length > 0 && (
             <>
-              <p className="muted login-or">Or try a demo account</p>
+              <p className="muted login-or">Demo accounts</p>
               <div className="demo-grid">
                 {demo.map(d => (
                   <button key={d.id} type="button" className="demo-acct" disabled={busy} onClick={() => go(() => demoSignIn(d.id))}>
@@ -56,10 +51,10 @@ export function LoginPage() {
                   </button>
                 ))}
               </div>
-              <p className="form-note">Demo accounts are switched on for the hackathon. Passwords are stored hashed, and every action is checked against the person's role on the server.</p>
+              
             </>
           )}
-          {health && !health.llm && <p className="form-note">No language model is connected yet, so Ask Foresight will use its built-in answers.</p>}
+          {health && !health.llm && <p className="form-note">No language model connected. The assistant will use built-in answers.</p>}
         </form>
       </section>
     </main>

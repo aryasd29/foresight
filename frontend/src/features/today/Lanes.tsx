@@ -6,7 +6,7 @@ const START = 8, END = 19
 const x = (h: number) => ((Math.min(Math.max(h, START), END) - START) / (END - START)) * 100
 const HOURS = Array.from({ length: END - START + 1 }, (_, i) => START + i)
 
-/** The service lane as a road: one lane per technician, cars placed at their most likely times. */
+/** One lane per technician, cars placed at their most likely times. */
 export function Lanes() {
   const { state, open } = useLoadedLane()
   return (
@@ -14,7 +14,7 @@ export function Lanes() {
       <header className="card-head">
         <h2>Service lanes</h2>
         <ul className="legend" aria-label="Colours">
-          <li><i className="lamp lamp-ok" />On track</li><li><i className="lamp lamp-watch" />Watch</li><li><i className="lamp lamp-late" />Likely late</li>
+          <li><i className="lamp lamp-ok" />On track</li><li><i className="lamp lamp-watch" />Watch</li><li><i className="lamp lamp-late" />Likely late</li><li><i className="legend-hatch" />In bay</li><li><i className="legend-now" />Now</li>
         </ul>
       </header>
       <div className="lanes-scroll">
@@ -50,7 +50,6 @@ export function Lanes() {
           ))}
         </div>
       </div>
-      <p className="card-note">The bright line is the time now. Hatched cars are in the bay. Select any car to see why it is on track or at risk.</p>
     </section>
   )
 }

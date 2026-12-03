@@ -39,7 +39,7 @@ export function PeoplePage() {
     <div className="page">
       <header className="page-head">
         <h1>People</h1>
-        <p>Everyone who can sign in to {session!.store.name}. Each role is checked on the server for every request, so hiding a button is never the only protection.</p>
+        <p>Everyone who can sign in to {session!.store.name}.</p>
       </header>
       {error && <p className="inline-error" role="alert">{error}</p>}
 

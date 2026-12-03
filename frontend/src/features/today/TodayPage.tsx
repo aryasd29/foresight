@@ -15,7 +15,7 @@ export function TodayPage() {
           <Lanes />
           <button className="proof" onClick={openCompare} disabled={!!busy}>
             <Icon name="compare" size={22} />
-            <span><b>See the difference Foresight made</b><span>The same day, replayed with and without it</span></span>
+            <span><b>Compare with no re-planning</b><span>Same bookings and disruptions, simulated with and without today's changes</span></span>
             <Icon name="chevron" />
           </button>
         </div>

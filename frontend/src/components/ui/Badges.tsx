@@ -1,18 +1,19 @@
 import { pct } from '../../lib/format'
 import { riskLevel, riskWord, stageWord, type Stage } from '../../lib/risk'
 
-/** A dashboard tell-tale: green, amber or red with the chance of being late. */
+/** Risk of running late. On-track cars get plain text, so only the ones that need a look stand out. */
 export function RiskBadge({ p, done }: { p: number; done?: boolean }) {
-  if (done) return <span className="badge badge-done">Finished</span>
+  if (done) return <span className="risk-quiet">Finished</span>
   const level = riskLevel(p)
-  return <span className={`badge badge-${level}`}><i className="lamp" aria-hidden="true" />{level === 'ok' ? riskWord.ok : `${pct(p)} ${riskWord[level].toLowerCase()}`}</span>
+  if (level === 'ok') return <span className="risk-quiet">{riskWord.ok}</span>
+  return <span className={`badge badge-${level}`}>{pct(p)} {riskWord[level].toLowerCase()}</span>
 }
 
 export function StageBadge({ stage }: { stage: Stage }) {
   return <span className={`stage stage-${stage}`}>{stageWord[stage]}</span>
 }
 
-/** A repair-order number drawn as a number plate. */
+/** A repair-order number. */
 export function Plate({ ro }: { ro: string }) {
-  return <span className="plate" title={`Repair order ${ro}`}><i aria-hidden="true" />{ro.replace('-', ' ')}</span>
+  return <span className="ro" title={`Repair order ${ro}`}>{ro}</span>
 }

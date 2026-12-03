@@ -6,7 +6,7 @@ import { Dialog } from '../ui/Overlay'
 const KEYS: [string, string][] = [
   ['/', 'Find a car or customer'],
   ['R', 'Report a problem'],
-  ['A', 'Ask Foresight'],
+  ['A', 'Open the assistant'],
   ['T', 'Go to Today'],
   ['C', 'Go to Cars'],
   ['?', 'Show this list'],

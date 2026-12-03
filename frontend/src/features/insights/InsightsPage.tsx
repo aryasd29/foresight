@@ -18,8 +18,8 @@ export function InsightsPage() {
   return (
     <div className="page">
       <header className="page-head">
-        <h1>What Foresight has learned</h1>
-        <p>From {data.counts.repair_orders?.toLocaleString()} past repair orders, {data.counts.parts_deliveries?.toLocaleString()} parts deliveries and {data.counts.appointments?.toLocaleString()} bookings. Every forecast is built on these patterns.</p>
+        <h1>Insights</h1>
+        <p>Learned from {data.counts.repair_orders?.toLocaleString()} past repair orders, {data.counts.parts_deliveries?.toLocaleString()} parts deliveries and {data.counts.appointments?.toLocaleString()} bookings.</p>
       </header>
 
       <section className="card">

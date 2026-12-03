@@ -180,8 +180,8 @@ backend/
 frontend/src/
   state/               AuthContext (who is signed in), LaneContext (the day, actions, chat, panels)
   features/            auth, today, cars, job, report, optimise, assistant, workshop (three.js), myday, people, insights, setup
-  components/          top bar, gauge, number plate, badges, drawers and dialogs
-  styles/              tokens.css (colours, type, spacing), cockpit.css (the night-cluster look)
+  components/          top bar, badges, drawers and dialogs
+  styles/              tokens.css (colours, type, spacing), cockpit.css (top bar, sign-in, assistant and page styles)
 ```
 
 ## API

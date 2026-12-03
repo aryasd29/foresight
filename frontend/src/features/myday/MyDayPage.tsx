@@ -83,7 +83,7 @@ export function MyDayPage() {
           </ul>
         </section>
       )}
-      <p className="form-note">Your reports go straight to the service manager. Foresight re-forecasts the day and suggests fixes if a car is now at risk.</p>
+      <p className="form-note">Reports go to the service manager and update the forecast.</p>
     </div>
   )
 }

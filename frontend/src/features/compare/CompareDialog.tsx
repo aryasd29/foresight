@@ -12,7 +12,7 @@ const ROWS: [string, string, (v: number) => string][] = [
 export function CompareDialog() {
   const { compare, close } = useLoadedLane()
   return (
-    <Dialog title="The difference Foresight made" onClose={close} wide>
+    <Dialog title="With and without re-planning" onClose={close} wide>
       {!compare ? <div className="skeleton" style={{ height: 220 }} aria-label="Simulating both versions of the day" /> : (
         <>
           <p className="muted">Both versions of today hit the same problems. One had Foresight; the other had no re-planning, no part transfers and no early messages. Each was simulated 1,000 times.</p>

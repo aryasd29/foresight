@@ -21,7 +21,7 @@
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s3); }
 .choice { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); text-align: left; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); }
 .choice:hover { border-color: var(--ink); background: var(--surface-2); }
-.choice-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 50%; background: var(--asphalt); color: var(--marking); }
+.choice-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: var(--r-md); background: var(--surface-3); color: var(--ink-2); }
 .choice > span:last-child { display: grid; }
 .choice > span:last-child span { font-size: var(--text-xs); color: var(--muted); }
 
@@ -36,7 +36,7 @@
 .job-tags .tag { margin: 0; }
 .facts { justify-self: stretch; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--r-md); }
 .facts div { padding: var(--s3) var(--s4); }
-.facts div + div { border-left: 1px dashed var(--line-strong); }
+.facts div + div { border-left: 1px solid var(--line); }
 .facts dt { font-size: var(--text-xs); color: var(--muted); }
 .facts dd { font: 600 1.5rem/1.2 var(--font-display); white-space: nowrap; }
 .bullets { display: grid; gap: var(--s2); padding-left: 18px; list-style: disc; font-size: var(--text-sm); color: var(--ink-2); }
@@ -46,7 +46,7 @@
 
 /* Comparison */
 .duel { display: grid; gap: var(--s4); }
-.duel-row { display: grid; gap: var(--s2); padding-bottom: var(--s4); border-bottom: 1px dashed var(--line-strong); }
+.duel-row { display: grid; gap: var(--s2); padding-bottom: var(--s4); border-bottom: 1px solid var(--line); }
 .duel-row:last-child { border-bottom: 0; padding-bottom: 0; }
 .duel-label { font-weight: 600; }
 .duel-bars { display: grid; gap: 6px; }

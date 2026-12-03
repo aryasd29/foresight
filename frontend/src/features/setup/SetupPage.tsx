@@ -26,12 +26,12 @@ export function SetupPage() {
     <div className="page">
       <header className="page-head">
         <h1>Set up the day</h1>
-        <p>Choose where today's bookings come from, then check the crew. Starting a new day puts the workshop clock back to 8:00 AM. Everything is saved as you go.</p>
+        <p>Starting a new day resets the workshop clock to 8:00 AM. Changes save automatically.</p>
       </header>
 
       <section className="starts" aria-label="Start a day">
         <button className="start" disabled={off} onClick={() => startDay('Loading the sample day', api.loadSampleDay, 'Sample day loaded')}>
-          <b>Use the sample day</b><span>14 bookings in a 5-bay workshop. The quickest way to see Foresight work.</span>
+          <b>Use the sample day</b><span>14 bookings across 5 bays.</span>
         </button>
         <button className="start" disabled={off} onClick={() => run('Starting an empty day', api.startEmptyDay, 'Empty day started')}>
           <b>Start an empty day</b><span>Keeps your technicians. Add bookings one at a time below.</span>

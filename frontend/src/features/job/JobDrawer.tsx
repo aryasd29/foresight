@@ -63,7 +63,7 @@ export function JobDrawer({ id }: { id: string }) {
             </dl>
             {info.customer_notified && <p className="notice">The customer has been sent an updated time.</p>}
             {info.factors.length > 0 && <section><h3>Why</h3><ul className="bullets">{info.factors.map((f, i) => <li key={i}>{f}</li>)}</ul></section>}
-            {info.decisions.length > 0 && <section><h3>What Foresight did about it</h3><ul className="bullets">{info.decisions.map((d, i) => <li key={i}>{d}</li>)}</ul></section>}
+            {info.decisions.length > 0 && <section><h3>Changes made</h3><ul className="bullets">{info.decisions.map((d, i) => <li key={i}>{d}</li>)}</ul></section>}
             {movable && targets.length > 0 && (
               <section className="move">
                 <h3>Move to another bay</h3>
@@ -73,10 +73,10 @@ export function JobDrawer({ id }: { id: string }) {
                   </select>
                   <button className="btn" disabled={!!busy}><Icon name="move" size={16} />Move</button>
                 </form>
-                <p className="form-note">Not sure? Ask Foresight "what if I move the {job.car} to {targets[0].name}?" to see the effect first.</p>
+                <p className="form-note">Not sure? Ask the assistant "what if I move the {job.car} to {targets[0].name}?" to see the effect first.</p>
               </section>
             )}
-            <button className="btn" onClick={() => ask(`Why is the ${job.car} ${info.p_late! >= 0.25 ? 'at risk' : 'on this schedule'}?`)}>Ask Foresight about this car</button>
+            <button className="btn" onClick={() => ask(`Why is the ${job.car} ${info.p_late! >= 0.25 ? 'at risk' : 'on this schedule'}?`)}>Ask the assistant about this car</button>
           </>
         )}
       </div>

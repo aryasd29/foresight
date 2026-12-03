@@ -31,7 +31,7 @@ function Panels() {
   switch (panel.kind) {
     case 'job': return <JobDrawer id={panel.id} />
     case 'chat': return <ChatDrawer />
-    case 'activity': return <Drawer title="Everything Foresight did today" onClose={close}><ActivityList log={state.log} /></Drawer>
+    case 'activity': return <Drawer title="Activity today" onClose={close}><ActivityList log={state.log} /></Drawer>
     case 'report': return <ReportDialog preset={panel.preset} />
     case 'compare': return <CompareDialog />
     case 'optimise': return <OptimiseDialog />
@@ -51,7 +51,7 @@ function Boot() {
             <p className="muted">Start the server with <code>docker compose up</code>, or from the backend folder with <code>uvicorn app.main:app --port 8000</code>, then try again.</p>
             <button className="btn btn-primary" onClick={retry}>Try again</button>
           </>
-        ) : <p className="muted">Starting the engine…</p>}
+        ) : <p className="muted">Loading…</p>}
       </div>
     </div>
   )
@@ -60,7 +60,7 @@ function Boot() {
 function NotFound() {
   return (
     <div className="page">
-      <header className="page-head"><h1>Wrong turn</h1><p>There is no page at this address, or your role can't open it.</p></header>
+      <header className="page-head"><h1>Page not found</h1><p>There is no page at this address, or your role can't open it.</p></header>
       <p><Link className="btn btn-primary" to="/">Back to Today</Link></p>
     </div>
   )
@@ -88,7 +88,6 @@ function Shell() {
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
-      <div className="mood" aria-hidden="true" data-health={state.kpis.p_all_on_time >= 0.3 || state.kpis.at_risk === 0 ? 'good' : 'risk'}><i className="warm" /><i className="cool" /></div>
       <TopBar />
       <main id="main" className="main">
         <Routes>

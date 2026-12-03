@@ -32,7 +32,7 @@ function ActionCard({ a }: { a: PendingAction }) {
   const { can } = useAuth()
   return (
     <div className={`proposal proposal-${a.status}`}>
-      <div><span className="proposal-kicker">{a.status === 'pending' ? 'Ready when you are' : a.status === 'applied' ? 'Applied' : a.status === 'rejected' ? 'Not applied' : 'Could not apply'}</span>
+      <div><span className="proposal-kicker">{a.status === 'pending' ? 'Proposed change' : a.status === 'applied' ? 'Applied' : a.status === 'rejected' ? 'Not applied' : 'Could not apply'}</span>
         <b>{a.summary}</b>{a.detail && <span className="muted">{a.detail}</span>}</div>
       {a.status === 'pending' && (can('plan') ? (
         <div className="proposal-actions">
@@ -61,7 +61,7 @@ export function ChatDrawer() {
   ]).filter(Boolean) as string[]
 
   return (
-    <Drawer title="Ask Foresight" onClose={close}
+    <Drawer title="Assistant" onClose={close}
       footer={
         <div className="chat-foot">
           {!asking && <div className="ideas">{ideas.map(s => <button key={s} className="chip" onClick={() => ask(s)}>{s}</button>)}</div>}
@@ -75,12 +75,12 @@ export function ChatDrawer() {
       <div className="chat">
         <div className="chat-status">
           <span className={`pulse${llm ? '' : ' pulse-off'}`} aria-hidden="true" />
-          <span>{llm ? `${health?.model ?? 'Language model'} · answers from Foresight's live numbers` : 'No language model connected: built-in answers only'}</span>
+          <span>{llm ? `${health?.model ?? 'Language model'} · uses the live forecast` : 'No language model connected: built-in answers only'}</span>
           {chat.length > 0 && <button className="link-btn" onClick={newChat}>New chat</button>}
         </div>
         {chat.length === 0 && (
           <div className="chat-intro">
-            <p>Ask about today in your own words. Every number comes from the live forecast. What-ifs never change the plan, and nothing changes until a service manager presses <b>Apply</b>.</p>
+            <p>Ask about today's cars, technicians or parts. What-ifs don't change the plan; proposed changes need a service manager to press <b>Apply</b>.</p>
           </div>
         )}
         {chat.map((m, i) => (
@@ -91,7 +91,7 @@ export function ChatDrawer() {
             {m.note && <p className="muted chat-note"><Icon name="warning" size={14} />{m.note}</p>}
           </div>
         ))}
-        {asking && <div className="bubble bubble-fs typing" aria-label="Foresight is thinking"><i /><i /><i /></div>}
+        {asking && <div className="bubble bubble-fs typing" aria-label="Thinking"><i /><i /><i /></div>}
         <div ref={end} />
       </div>
     </Drawer>

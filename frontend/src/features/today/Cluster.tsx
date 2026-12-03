@@ -1,10 +1,10 @@
 import { api } from '../../api/client'
-import { Gauge } from '../../components/ui/Gauge'
 import { Icon } from '../../components/ui/Icon'
+import { riskLevel } from '../../lib/risk'
 import { useAuth } from '../../state/AuthContext'
 import { useLoadedLane } from '../../state/LaneContext'
 
-/** The instrument cluster: one dial, one sentence, three readouts and the two main actions. */
+/** Today at a glance: one sentence, four numbers and the two main actions. */
 export function Cluster() {
   const { state, run, busy, open } = useLoadedLane()
   const { can, session } = useAuth()
@@ -12,30 +12,31 @@ export function Cluster() {
   const k = state.kpis
   const empty = k.scheduled === 0
   const headline = empty ? 'No cars booked yet'
-    : k.at_risk === 0 ? `All ${k.scheduled} cars are on track`
+    : k.at_risk === 0 ? `All ${k.scheduled} cars on track`
     : `${k.at_risk} of ${k.scheduled} cars may miss their pickup time`
+  const onTime = Math.round(k.p_all_on_time * 100)
   return (
-    <section className="cluster" aria-label="Today at a glance">
-      <Gauge value={empty ? 1 : k.p_all_on_time} caption="chance every car is ready on time" />
-      <div className="cluster-main">
+    <section className="summary" aria-label="Today at a glance">
+      <div className="summary-main">
         <h1>{headline}</h1>
-        <p>{empty ? 'Add bookings in Setup, or load the sample day, and Foresight will forecast it.'
-          : 'Foresight replays the rest of today a thousand times using this workshop\'s history, and counts how often each car runs late.'}</p>
-        <dl className="readouts">
-          <div><dt>Cars at risk</dt><dd>{k.at_risk}</dd></div>
-          <div><dt>Expected late</dt><dd>{k.expected_late.toFixed(1)}</dd></div>
-          <div><dt title="Hours a car sits in a bay waiting for a part">Bay hours lost to parts</dt><dd>{k.blocked_hours.toFixed(1)}</dd></div>
-        </dl>
+        {empty ? <p>Add bookings or load the sample day in Setup.</p> : (
+          <dl className="readouts">
+            <div title={`Out of ${state.forecast.runs.toLocaleString()} simulated days`}><dt>Every car on time</dt><dd className={`is-${riskLevel(1 - k.p_all_on_time)}`}>{onTime}%</dd></div>
+            <div><dt>Cars at risk</dt><dd>{k.at_risk}</dd></div>
+            <div><dt>Expected late</dt><dd>{k.expected_late.toFixed(1)}</dd></div>
+            <div title="Hours a car sits in a bay waiting for a part"><dt>Bay hours lost to parts</dt><dd>{k.blocked_hours.toFixed(1)}</dd></div>
+          </dl>
+        )}
       </div>
-      <div className="cluster-actions">
+      <div className="summary-actions">
         {can('plan') && (
-          <button className="btn btn-primary btn-lg" disabled={!!busy || empty} onClick={() => open({ kind: 'optimise' })}>
-            <Icon name="wrench" />Optimise today's plan
+          <button className="btn btn-primary" disabled={!!busy || empty} onClick={() => open({ kind: 'optimise' })}>
+            Optimise today's plan
           </button>
         )}
         {reports && (
-          <button className="btn btn-on-dark btn-lg" disabled={!!busy} onClick={() => open({ kind: 'report' })}>
-            <Icon name="warning" />Report a problem
+          <button className="btn" disabled={!!busy} onClick={() => open({ kind: 'report' })}>
+            Report a problem
           </button>
         )}
         {can('plan') ? (

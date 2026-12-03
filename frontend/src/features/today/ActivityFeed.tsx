@@ -27,7 +27,7 @@ export function ActivityFeed() {
   return (
     <section className="card">
       <header className="card-head">
-        <h2>What Foresight did</h2>
+        <h2>Activity</h2>
         <button className="link-btn" onClick={() => open({ kind: 'activity' })}>See all {state.log.length}</button>
       </header>
       <ActivityList log={state.log} limit={4} />
