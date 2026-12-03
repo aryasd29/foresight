@@ -12,6 +12,7 @@ const TOOL_WORDS: Record<string, string> = {
   get_activity_log: 'Read the activity log', what_if_technician_leaves: 'Simulated a technician leaving',
   what_if_move: 'Simulated a move', what_if_part_delay: 'Simulated a late part', preview_better_plan: 'Ran the optimiser',
   propose_better_plan: 'Prepared a new plan', propose_recommendation: 'Prepared a fix', propose_move: 'Prepared a move',
+  propose_undo_hand_moves: 'Prepared an undo of your moves',
 }
 
 function Tools({ tools }: { tools: ToolTrace[] }) {

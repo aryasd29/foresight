@@ -63,7 +63,7 @@ def test_viewer_can_look_and_simulate_but_not_change(manager):
     assert v.post("/api/whatif", json={"tech_id": "arjun", "leave_at": 14}).status_code == 200
     for path, body in [("/api/replan", None), ("/api/recommendations/0/apply", None), ("/api/clock", {"to": 9}),
                        ("/api/bookings", {"car": "Kwid", "customer": "A", "type": "oil", "appointment": 12, "promised": 15}),
-                       ("/api/settings", {"autopilot": False})]:
+                       ("/api/settings", {"autopilot": False}), ("/api/plan/undo-moves", None)]:
         r = v.post(path, json=body)
         assert r.status_code == 403 and "View only" in r.json()["detail"], path
 

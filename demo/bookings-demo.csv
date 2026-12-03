@@ -1,0 +1,19 @@
+ro_number,car,customer,job_type,appointment,promised,technician_id,part_name,part_supplier,part_eta,sister_store_has_part
+RO-62001,Tata Nexon EV,Mr. Bhatia,ev,08:00,10:30,ravi,,,,
+RO-62002,MG ZS EV,Ms. Chawla,ev,10:00,12:30,ravi,,,,
+RO-62003,Honda Amaze,Mr. Krishnan,oil,13:00,15:00,ravi,,,,
+RO-62004,Hyundai Creta,Mrs. Sen,ac,08:30,12:00,meena,,,,
+RO-62005,Kia Sonet,Mr. Fernandes,brake,12:00,15:00,meena,brake pads,QuickSpares,12:30,no
+RO-62006,Maruti Dzire,Ms. Gupta,tyre,15:30,17:00,meena,,,,
+RO-62007,Mahindra Thar,Mr. Singh,trans,08:00,12:00,arjun,gearbox seal kit,OEM Central,09:00,yes
+RO-62008,Toyota Glanza,Ms. Mathew,brake,09:00,10:45,arjun,,,,
+RO-62009,Skoda Slavia,Mr. Agarwal,brake,08:00,11:00,divya,,,,
+RO-62010,Volkswagen Virtus,Ms. Banerjee,ac,11:00,14:30,divya,,,,
+RO-62011,Renault Kiger,Mr. D'Souza,oil,14:00,15:30,divya,,,,
+RO-62012,Tata Punch,Ms. Kulkarni,tyre,08:30,10:00,kiran,,,,
+RO-62013,Hyundai i20,Mr. Varghese,susp,09:30,14:00,kiran,shock absorbers,QuickSpares,11:00,yes
+RO-62014,Maruti Brezza,Mrs. Hegde,oil,14:30,16:30,kiran,,,,
+RO-62015,Tata Tiago EV,Mr. Prasad,ev,10:00,12:30,farhan,,,,
+RO-62016,Mahindra XUV300,Ms. Kapoor,susp,12:30,17:30,farhan,control arm,Metro Parts,13:30,no
+RO-62017,Kia Seltos,Mr. Rao,tyre,17:00,18:30,farhan,,,,
+RO-62018,Honda City,Ms. Joseph,oil,11:00,13:00,,,,,

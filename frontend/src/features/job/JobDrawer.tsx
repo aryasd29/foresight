@@ -9,12 +9,14 @@ import { stageOf } from '../../lib/risk'
 import { useAuth } from '../../state/AuthContext'
 import { useLoadedLane } from '../../state/LaneContext'
 import type { Explanation } from '../../types'
+import { useHandMoves } from '../today/HandMoves'
 
 /** Everything about one car: its timing, why it is at risk, what was done, and quick actions. */
 export function JobDrawer({ id }: { id: string }) {
   const { state, close, ask, open, run, busy } = useLoadedLane()
   const { can, session } = useAuth()
   const [moveTo, setMoveTo] = useState('')
+  const hand = useHandMoves()
   const [info, setInfo] = useState<Explanation | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   useEffect(() => {
@@ -74,6 +76,12 @@ export function JobDrawer({ id }: { id: string }) {
                   </select>
                   <button className="btn" disabled={!!busy}><Icon name="move" size={16} />Move</button>
                 </form>
+                {hand.moved.length > 0 && (
+                  <p className="move-undo">
+                    {hand.moved.some(m => m.job_id === id) ? 'You moved this car by hand.' : `You moved ${hand.moved.length === 1 ? 'one car' : `${hand.moved.length} cars`} by hand.`}
+                    <button type="button" className="link-btn" disabled={!!busy} onClick={hand.undo}><Icon name="undo" size={14} />Undo my moves</button>
+                  </p>
+                )}
               </section>
             )}
             <button className="btn" onClick={() => ask(`Why is the ${job.car} ${info.p_late! >= 0.25 ? 'at risk' : 'on this schedule'}?`)}>Ask the assistant about this car</button>

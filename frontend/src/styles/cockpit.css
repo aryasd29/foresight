@@ -149,3 +149,5 @@
 .filepick:hover .btn { background: color-mix(in srgb, var(--surface-3) 82%, var(--ink)); }
 .filepick:focus-within .btn { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .filepick-name { font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.move-undo { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; font-size: var(--text-sm); color: var(--muted); }
+.move-undo .link-btn { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); }

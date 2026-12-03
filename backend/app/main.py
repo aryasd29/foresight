@@ -168,6 +168,11 @@ def move(body: MoveIn, user: User = Depends(plan)):
     return _run(user, lane_of(user).move_job, body.job_id, body.tech_id, body.position)
 
 
+@app.post("/api/plan/undo-moves")
+def undo_moves(user: User = Depends(plan)):
+    return _run(user, lane_of(user).undo_hand_moves)
+
+
 @app.post("/api/clock")
 def clock(body: ClockIn, user: User = Depends(plan)):
     return _run(user, lane_of(user).advance_clock, body.to)

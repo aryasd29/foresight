@@ -19,7 +19,7 @@ The same day, with the same two disruptions (a late brake-pad delivery and an ur
 | Customers surprised by a delay (no early message) | 3.1 | **0.1** |
 | Chance every promise that day is kept | 0% | **36%** |
 
-Reproduce it with `cd backend && python -m scripts.demo_day`. It replays the five-minute demo below through the API in a throwaway data folder, and the output is the same on every run because each simulated car draws from a fixed block of random numbers.
+Reproduce it with `cd backend && python -m scripts.demo_day`. It replays the five-minute demo below through the API in a throwaway data folder, in about 15 seconds. The forecast is repeatable, because each simulated car draws from a fixed block of random numbers. The optimiser searches for a fixed 3 seconds, so it can settle on a slightly different plan from run to run, and the last row can move by a point or two (34% to 36% in our runs).
 
 **What that could be worth (a modelled estimate, not a measurement).** The scenario recovers about 5.5 bay-hours. Assuming a more cautious **2 recovered bay-hours a day**, a labour rate of **$140 an hour** and **290 working days**, that is **2 × $140 × 290 = $81,200 a year** for one workshop, before counting the customers who stay because they were told early. The rate and the days are assumptions; change them for a real dealership.
 
@@ -29,7 +29,7 @@ Reproduce it with `cd backend && python -m scripts.demo_day`. It replays the fiv
 
 | Role | Signs in to | Can |
 |---|---|---|
-| **Service manager** | Today | Optimise the plan, apply fixes, move cars, move the workshop clock, report any problem, set up the day, approve the assistant's suggestions |
+| **Service manager** | Today | Optimise the plan, apply fixes, move cars and undo those moves, move the workshop clock, report any problem, set up the day, approve the assistant's suggestions |
 | **Technician** | My day | See their bay and queue, report a late part, an arrived part or a job needing more time, but only for cars in their own bay |
 | **Admin** | Today, People | Everything a manager can, plus add people, change roles and read the audit trail |
 | **View only** | Today | See everything and run what-ifs; change nothing |
@@ -58,7 +58,7 @@ flowchart LR
     O --> P
     P --> S
     S --> UI[Web app<br/>Today · Cars · Workshop 3D · My day]
-    S --> A[Assistant<br/>open model + 14 tools]
+    S --> A[Assistant<br/>open model + 15 tools]
     A -- proposes, never applies --> P
 ```
 
@@ -66,20 +66,21 @@ flowchart LR
 2. **Forecast.** It simulates the rest of the day 1,000 times, drawing job durations, part arrivals and no-shows from those distributions. If the Creta misses its pickup in 600 of 1,000 runs, its risk is 60%.
 3. **Recommend.** It tries every useful move, re-order and sister-store transfer against the same simulated days and suggests the ones that remove the most risk.
 4. **Optimise.** On request, Google OR-Tools CP-SAT rebuilds the whole plan (EV certification, shift ends, arrival and part-ready times, weighted lateness). The new plan is kept only if the simulation agrees it is better, then refined move by move. The manager sees before-and-after numbers first.
-5. **React.** When something happens, the forecast updates at once; with *Fix problems automatically* on, Foresight re-plans and texts any customer whose car is now likely to be late.
-6. **Explain.** Every decision is logged with its reason and the person or agent who made it.
+5. **Override, with a way back.** A manager can move any car by hand. Foresight keeps its last plan, so **Undo my moves** puts every car that hasn't started back where Foresight had it. Once Foresight re-plans, that new plan is the one to go back to.
+6. **React.** When something happens, the forecast updates at once; with *Fix problems automatically* on, Foresight re-plans and texts any customer whose car is now likely to be late.
+7. **Explain.** Every decision is logged with its reason and the person or agent who made it.
 
 ![The workshop page: the live plan in 3D. Cars drive to their new bays when the plan changes.](docs/workshop.png)
 
 ### The assistant
 
-The assistant is an open-source language model (OpenAI's open-weight gpt-oss-120b on Groq, or any model you run with Ollama) connected to Foresight through 14 tools:
+The assistant is an open-source language model (OpenAI's open-weight gpt-oss-120b on Groq, or any model you run with Ollama) connected to Foresight through 15 tools:
 
 | Kind | Tools | Changes anything? |
 |---|---|---|
 | Read | lane overview, find a car, explain a car, recommendations, bay status, learned patterns, activity log | No |
 | Simulate | what if a technician leaves, what if I move a car, what if a part is late, preview a better plan | No: run on a copy of the day |
-| Propose | propose the better plan, propose a recommendation, propose a move | No: puts an **Apply** card in the chat |
+| Propose | propose the better plan, propose a recommendation, propose a move, undo moves made by hand | No: puts an **Apply** card in the chat |
 
 Every number in an answer comes from a tool call, so the model can't invent a forecast. Only a service manager or admin can press **Apply**, the proposal expires after 15 minutes, and both the proposal and the approval go in the audit trail. Conversations remember context ("and what about the City?"). Each role only gets the tools it is allowed to use.
 
@@ -129,18 +130,25 @@ Groq's free tier allows a few thousand tokens a minute per model. To stay inside
 
 The sign-in page has one-click buttons for these while `FORESIGHT_DEMO_LOGIN=1`. They also have a password, `FORESIGHT_DEMO_PASSWORD` (a random one is printed in the server log if you leave it empty). For a real deployment set `FORESIGHT_DEMO_LOGIN=0`, a long `FORESIGHT_SECRET_KEY`, and `FORESIGHT_COOKIE_SECURE=1` behind HTTPS.
 
+### Try your own day
+
+`demo/` has a ready-made day to upload: 18 bookings (`bookings-demo.csv`) and six technicians (`technicians-demo.csv`), including a second EV-certified technician on a late shift. In **Setup** → **Upload a spreadsheet**, choose both files and press **Upload and forecast**. One booking (the Honda City) has no technician, so Foresight picks one. Without the technicians file, the bookings are shared among the usual five technicians.
+
 ---
 
 ## A five-minute demo
 
+Start from the sample day: **Setup** → **Load sample day**. It resets the workshop clock to 8:00 AM.
+
 1. Sign in as **Neha**. Today shows 3 of 14 cars at risk. Select the **Creta**: its technician is slow on brake jobs and its supplier is often late.
 2. Press **Optimise today's plan**. The preview shows what would change (including backup pads for the Creta from the sister store) and the before and after numbers. Press **Apply this plan**.
-3. Press **+1 hr** next to **Workshop time**, at the top of the page.
-4. **Report a problem** → *A part is late* → Creta, 12:30 PM.
-5. **Report a problem** → *A car walked in*: Ioniq 5, EV diagnostics, promised 12:30 PM, urgent. Only Ravi works on EVs; watch the plan adjust and the cars drive to new places on **Workshop**.
-6. Open the **Assistant**: "What if Arjun leaves at 2 PM?", then "Find a better plan" and press **Apply**.
-7. Press **Compare with no re-planning** on Today to see the difference Foresight made.
-8. Sign out and sign in as **Meena** to see a technician's day, then as **Vikram** to see People and the audit trail.
+3. Open any car and use **Move to another bay** to overrule the plan. The dials show what it costs; **Undo my moves**, under the dials, puts the car back where Foresight had it.
+4. Press **+1 hr** next to **Workshop time**, at the top of the page.
+5. **Report a problem** → *A part is late* → Creta, 12:30 PM.
+6. **Report a problem** → *A car walked in*: Ioniq 5, EV diagnostics, promised 12:30 PM, urgent. Only Ravi works on EVs; watch the plan adjust and the cars drive to new places on **Workshop**.
+7. Open the **Assistant**: "What if Arjun leaves at 2 PM?", then "Find a better plan" and press **Apply**.
+8. Press **Compare with no re-planning** on Today to see the difference Foresight made.
+9. Sign out and sign in as **Meena** to see a technician's day, then as **Vikram** to see People and the audit trail.
 
 ---
 
@@ -150,11 +158,11 @@ The sign-in page has one-click buttons for these while `FORESIGHT_DEMO_LOGIN=1`.
 cd backend && python -m pytest -q
 ```
 
-46 tests, about a minute, no network and no paid APIs (the language model is replaced by a scripted fake). They check that:
+50 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). They check that:
 
 - learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
 - a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;
-- a full day of disruptions runs through the API, CSV uploads are validated, and a saved day survives a restart;
+- a full day of disruptions runs through the API, CSV uploads are validated, a saved day survives a restart, and cars moved by hand can be put back exactly where Foresight planned them;
 - every endpoint needs sign-in, passwords are hashed, tampered or foreign session tokens are refused, a viewer can't change anything, a technician can only report on their own bay, stores can't see each other, admins manage accounts, refusals are audited, and the optimiser preview changes nothing;
 - the assistant uses live data, keeps context across turns, never changes the plan during a what-if, handles unknown cars, bad arguments, runaway tool loops and rate limits, falls back honestly without a model, gives each role only its tools, and that **Apply** works only for a manager in the same store, only once, and refuses a suggestion that is no longer valid.
 
@@ -193,7 +201,7 @@ Interactive documentation is at http://localhost:8000/docs. The main routes:
 | POST | `/api/auth/login`, `/api/auth/logout`; GET `/api/auth/me` | anyone | Sign in and out |
 | GET | `/api/state` | all roles | Everything the screens show, for your store |
 | GET | `/api/replan/preview` | manager, admin, viewer | What the optimiser would change, without changing it |
-| POST | `/api/replan`, `/api/recommendations/{i}/apply`, `/api/moves` | manager, admin | Change the plan |
+| POST | `/api/replan`, `/api/recommendations/{i}/apply`, `/api/moves`, `/api/plan/undo-moves` | manager, admin | Change the plan, or undo moves made by hand |
 | POST | `/api/events` | manager, admin; technician for own bay | Report a disruption |
 | POST | `/api/whatif` | manager, admin, viewer | Simulate a technician leaving early |
 | POST | `/api/chat`; `/api/assistant/actions/{id}/confirm` or `/reject` | all roles; confirm needs manager or admin | The assistant, and acting on its proposals |

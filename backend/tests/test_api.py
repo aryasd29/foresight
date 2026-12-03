@@ -107,3 +107,55 @@ def test_day_survives_a_restart(client, tmp_path):
     assert again.state()["plan"] == lane.state()["plan"]
     assert again.state()["kpis"] == lane.state()["kpis"]
     assert len(again.log) == len(lane.log)
+
+
+def _move_one_car(client, plan):
+    """Move the first car that some other technician can take; returns its id and the new state."""
+    for tech, queue in plan.items():
+        for job in queue:
+            for other in plan:
+                if other != tech:
+                    r = client.post("/api/moves", json={"job_id": job, "tech_id": other})
+                    if r.status_code == 200:
+                        return job, r.json()
+    raise AssertionError("no car could be moved")
+
+
+def test_moves_by_hand_can_be_undone(client):
+    planned = client.post("/api/replan").json()["plan"]
+    r = client.post("/api/plan/undo-moves")
+    assert r.status_code == 400 and "no moves" in r.json()["detail"].lower()
+
+    moved, s = _move_one_car(client, planned)
+    assert [m["job_id"] for m in s["hand_moves"]] == [moved] and s["plan"] != planned
+
+    s = client.post("/api/plan/undo-moves").json()
+    assert s["plan"] == planned and s["hand_moves"] == []
+    assert s["log"][0]["agent"] == "Manager" and "where Foresight had planned" in s["log"][0]["text"]
+
+
+def test_moving_a_car_back_by_hand_clears_the_undo(client):
+    planned = client.post("/api/replan").json()["plan"]
+    moved, s = _move_one_car(client, planned)
+    home = next(t for t, q in planned.items() if moved in q)
+    s = client.post("/api/moves", json={"job_id": moved, "tech_id": home, "position": planned[home].index(moved)}).json()
+    assert s["plan"] == planned and s["hand_moves"] == []
+
+
+def test_a_new_foresight_plan_is_the_one_to_go_back_to(client, tmp_path):
+    from app.lane import Lane
+    planned = client.post("/api/replan").json()["plan"]
+    _move_one_car(client, planned)
+    path = tmp_path / "state.json"
+    lane.state_path, old = path, lane.state_path
+    try:
+        lane.save()
+        again = Lane(state_path=path)
+    finally:
+        lane.state_path = old
+    assert again.state()["hand_moves"] == lane.state()["hand_moves"] != [], "a restart keeps the moves and the plan to go back to"
+    again.undo_hand_moves()
+    assert again.state()["plan"] == planned
+
+    s = client.post("/api/replan").json()
+    assert s["hand_moves"] == [], "once Foresight re-plans, its new plan is the one to go back to"

@@ -46,6 +46,10 @@ class Lane:
         self.state_path = state_path
         # name of the signed-in person whose request is being handled; stamped on log entries
         self.actor: str | None = None
+        # The plan as Foresight last set it, and the cars a person has moved by hand since,
+        # so those moves can be undone.
+        self.foresight_plan: dict[str, list[str]] = {}
+        self.hand_moves: list[str] = []
         if state_path and state_path.exists():
             try:
                 self.restore(json.loads(state_path.read_text()))
@@ -64,7 +68,8 @@ class Lane:
                     "jobs": [j.model_dump() for j in w.jobs.values()], "plan": w.plan}
         return {"version": 1, "autopilot": self.autopilot, "world": dump(self.world), "baseline": dump(self.baseline),
                 "log": [e.model_dump() for e in self.log], "decisions": self.decisions,
-                "notified": sorted(self.notified), "events": self.events}
+                "notified": sorted(self.notified), "events": self.events,
+                "foresight_plan": self.foresight_plan, "hand_moves": self.hand_moves}
 
     def restore(self, d: dict) -> None:
         def load(x: dict) -> World:
@@ -79,6 +84,8 @@ class Lane:
             self.notified = set(d.get("notified", []))
             self.events = d.get("events", [])
             self.last_changes = []
+            self.foresight_plan = {t: list(q) for t, q in (d.get("foresight_plan") or self.world.plan).items()}
+            self.hand_moves = list(d.get("hand_moves", []))
             self.fc = forecast(self.world)
             self.recs = recommend(self.world)
 
@@ -124,6 +131,7 @@ class Lane:
             self.decisions: dict[str, list[str]] = {}
             self.notified: set[str] = set()
             self.last_changes: list[dict] = []
+            self._mark_plan()
             self.events: list[dict] = []
             c = self.learned.counts
             self._log("Forecast", f"Loaded the {label}: {len(jobs)} bookings across {len(techs)} bays. Learned from "
@@ -295,6 +303,8 @@ class Lane:
                       "The current plan is already the best one.")
         self.world = new
         self.last_changes = changes
+        if new.plan != before.plan:
+            self._mark_plan()
 
     def replan(self) -> None:
         with self.lock:
@@ -313,6 +323,8 @@ class Lane:
                       [ch["action"]["job_id"]])
             self._note(ch["action"]["job_id"], text)
             self.last_changes = [ch]
+            if self.world.plan != before.plan:
+                self._mark_plan()
             self.refresh()
 
     def move_job(self, job_id: str, tech_id: str, position: int | None = None) -> None:
@@ -337,6 +349,62 @@ class Lane:
                     else f"Re-ordered {t_to.bay} so the {job.car} is number {pos + 1} in the queue")
             self._log("Manager", what + ".", [job_id])
             self._note(job_id, what)
+            if job_id not in self.hand_moves:
+                self.hand_moves.append(job_id)
+            self.refresh()
+
+    # ------------------------------------------------------------------ undoing moves made by hand
+    def _mark_plan(self) -> None:
+        """Remember the plan as Foresight set it. Moves made by hand after this can be undone."""
+        self.foresight_plan = {t: list(q) for t, q in self.world.plan.items()}
+        self.hand_moves = []
+
+    def _restored_plan(self, world: World) -> dict[str, list[str]]:
+        """Today's plan with every car that hasn't started put back where Foresight had it.
+        Cars already being worked on stay in their bay; new bookings, and cars whose old bay
+        can no longer take them, stay where they are now."""
+        from .engine.optimise import eligible
+        out = {t: [j for j in q if world.locked(j)] for t, q in world.plan.items()}
+        placed = {j for q in out.values() for j in q}
+        on_plan = {j for q in world.plan.values() for j in q}
+        for t, q in self.foresight_plan.items():
+            if t not in out:
+                continue
+            for j in q:
+                if j in on_plan and j not in placed and eligible(world, j, t):
+                    out[t].append(j)
+                    placed.add(j)
+        for t, q in world.plan.items():
+            out[t].extend(j for j in q if j not in placed)
+        return out
+
+    def _hand_moved(self) -> list[str]:
+        """Cars moved by hand that are no longer where Foresight planned them."""
+        w = self.world
+        moved = [j for j in self.hand_moves if j in w.jobs and not w.locked(j)]
+        if not moved:
+            return []
+        restored = self._restored_plan(w)
+        where = lambda plan: {j: (t, i) for t, q in plan.items() for i, j in enumerate(q)}  # noqa: E731
+        now, then = where(w.plan), where(restored)
+        return [j for j in moved if now.get(j) != then.get(j)]
+
+    def undo_hand_moves(self) -> None:
+        """Put every car moved by hand back where Foresight last planned it."""
+        with self.lock:
+            cars = self._hand_moved()
+            if not cars:
+                raise LaneError("There are no moves made by hand to undo.")
+            w = self.world.copy()
+            w.plan = self._restored_plan(self.world)
+            self.world = w
+            names = ", ".join(w.jobs[j].car for j in cars)
+            what = (f"Undid {len(cars)} moves made by hand ({names}) and put those cars back"
+                    if len(cars) > 1 else f"Undid the move made by hand and put the {names} back")
+            self._log("Manager", what + " where Foresight had planned them.", cars)
+            for j in cars:
+                self._note(j, "Moved back to where Foresight had planned it")
+            self.hand_moves = []
             self.refresh()
 
     # ------------------------------------------------------------------ time and disruptions
@@ -712,6 +780,7 @@ class Lane:
                     "p_all_on_time": ks["p_all_on_time"],
                 },
                 "recommendations": [self._describe_rec(r) for r in self.recs],
+                "hand_moves": [{"job_id": j, "car": w.jobs[j].car} for j in self._hand_moved()],
                 "log": [e.model_dump() for e in self.log[:200]],
                 "job_types": JOB_TYPES,
                 "sister_store": SISTER_STORE,

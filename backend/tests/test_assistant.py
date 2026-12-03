@@ -119,6 +119,20 @@ def test_changes_wait_for_a_manager(lane):
     assert e.value.status == 409
 
 
+def test_assistant_can_undo_moves_made_by_hand(lane):
+    a, _ = bot(call("propose_undo_hand_moves"), say("Nothing to undo."))
+    r = a.chat(NEHA, lane, "BN", "go back to the optimised plan", None)
+    assert r["tools"][0]["ok"] is False and not r["pending_actions"]
+
+    planned = {t: list(q) for t, q in lane.world.plan.items()}
+    lane.move_job("ro-51004", "divya")
+    a, _ = bot(call("propose_undo_hand_moves"), say("Press Apply to put the Creta back."))
+    r = a.chat(NEHA, lane, "BN", "undo my moves", None)
+    assert len(r["pending_actions"]) == 1 and lane.world.tech_of("ro-51004") == "divya", "nothing changes before Apply"
+    done = a.actions.confirm(r["pending_actions"][0]["id"], NEHA, lane)
+    assert done.status == "applied" and lane.world.plan == planned
+
+
 def test_recommendation_that_went_stale_is_refused(lane):
     a, _ = bot(call("propose_recommendation", number=1), say("Ready."))
     r = a.chat(NEHA, lane, "BN", "do the first fix", None)

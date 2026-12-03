@@ -136,6 +136,7 @@ def build(actions: PendingActions) -> Registry:
         return {"workshop_time": fmt(L.world.clock), "cars_at_risk_25pct_plus": k["at_risk"], "cars_scheduled": k["scheduled"],
                 "expected_late_pickups": round(k["expected_late"], 1), "bay_hours_lost_to_parts": round(k["blocked_hours"], 1),
                 "chance_every_car_on_time": _pct(k["p_all_on_time"]), "autopilot_on": L.autopilot, "cars": cars,
+                "moved_by_hand_since_foresight_planned": [L.world.jobs[j].car for j in L._hand_moved()],
                 "data": "sample dealership data; risks come from 1,000 simulated days"}
 
     @r.tool("find_car", "Look up a car by model, customer, RO number or plate-like text. Use when the user names a car you haven't looked up yet.", CarArg)
@@ -278,7 +279,20 @@ def build(actions: PendingActions) -> Registry:
                                  f"Move the {L.world.jobs[jid].car} to {L.world.techs[tid].name} ({L.world.techs[tid].bay})")
         return {"pending_action": act.public(), "note": "Waiting for the manager to press Apply."}
 
+    @r.tool("propose_undo_hand_moves", "Put an 'Apply' button that undoes the cars the manager moved by hand, putting them back where Foresight last planned them. Use when they want to go back to Foresight's plan or the optimised plan after moving cars themselves. Nothing changes until they press it.", NoArgs, "change")
+    def p_undo(ctx, a):
+        cars = [ctx.lane.world.jobs[j].car for j in ctx.lane._hand_moved()]
+        if not cars:
+            raise ToolError("No cars have been moved by hand since Foresight last planned the day, so there is nothing to undo.")
+        act = ctx.actions.create(ctx.user, "undo_moves", {}, f"Undo moves made by hand ({', '.join(cars)})")
+        return {"pending_action": act.public(), "cars": cars, "note": "Waiting for the manager to press Apply."}
+
     # ---------------- what Apply does
+    @actions.executor("undo_moves")
+    def x_undo(lane: Lane, p):
+        lane.undo_hand_moves()
+        return f"Moved back. Expected late pickups now {lane.fc['expected_late']:.1f}."
+
     @actions.executor("replan")
     def x_plan(lane: Lane, p):
         lane.replan()

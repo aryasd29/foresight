@@ -5,6 +5,7 @@ import { Term } from '../../components/ui/InfoTip'
 import { riskLevel } from '../../lib/risk'
 import { useAuth } from '../../state/AuthContext'
 import { useLoadedLane } from '../../state/LaneContext'
+import { HandMoves } from './HandMoves'
 
 /** Today at a glance: one sentence, three dials and the main actions. */
 export function Cluster() {
@@ -47,6 +48,7 @@ export function Cluster() {
           <div><dt><Term align="end" tip="Hours a car is expected to sit in a bay waiting for a part, so the bay can't be used for anything else.">Bay hours waiting on parts</Term></dt><dd><Gauge fraction={k.blocked_hours / bayHours} reading={k.blocked_hours.toFixed(1)} min="0" max={`${bayHours} h`} /></dd></div>
         </dl>
       )}
+      <HandMoves />
       <div className="summary-foot">
         {can('plan') ? (
           <label className="switch" title="When on, reporting a problem re-plans the day straight away and messages any customer whose car is now likely to be late. When off, you get suggested fixes to apply yourself.">

@@ -45,6 +45,7 @@ export const api = {
   audit: () => call<AuditRow[]>('/audit'),
   previewPlan: () => call<PlanPreview>('/replan/preview'),
   moveCar: (job_id: string, tech_id: string) => call<LaneState>('/moves', json('POST', { job_id, tech_id })),
+  undoMoves: () => call<LaneState>('/plan/undo-moves', json('POST')),
 
   improvePlan: () => call<LaneState>('/replan', json('POST')),
   applyFix: (index: number) => call<LaneState>(`/recommendations/${index}/apply`, json('POST')),

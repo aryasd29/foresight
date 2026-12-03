@@ -21,6 +21,8 @@ export interface LaneState {
   plan: Record<string, string[]>; forecast: Forecast
   kpis: { at_risk: number; scheduled: number; expected_late: number; blocked_hours: number; p_all_on_time: number }
   recommendations: Recommendation[]; log: LogEntry[]; job_types: Record<string, JobType>; sister_store: string; events: number
+  /** cars a manager moved by hand since Foresight last planned the day; undoing puts them back */
+  hand_moves: { job_id: string; car: string }[]
 }
 export interface Explanation {
   job_id: string; car?: string; customer?: string; type?: string; bay?: string; technician?: string

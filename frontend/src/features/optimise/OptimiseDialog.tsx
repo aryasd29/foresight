@@ -3,6 +3,7 @@ import { api } from '../../api/client'
 import { Dialog } from '../../components/ui/Overlay'
 import { useLoadedLane } from '../../state/LaneContext'
 import type { PlanPreview } from '../../types'
+import { HandMoves } from '../today/HandMoves'
 
 // the last field is the smallest difference worth colouring; anything less is simulation noise
 const ROWS: [keyof PlanPreview['before'], string, (v: number) => string, 'lower' | 'higher', number][] = [
@@ -22,10 +23,11 @@ export function OptimiseDialog() {
   return (
     <Dialog title="Optimise today's plan" onClose={close} wide>
       {failed && <p className="inline-error">{failed}</p>}
+      {plan && <HandMoves boxed />}
       {!plan && !failed && (
         <div className="optimising">
           <div className="skeleton" style={{ height: 160 }} />
-          <p className="muted">Searching for a better plan with OR-Tools, then checking it in 600 simulated days. This takes a few seconds. Nothing changes yet.</p>
+          <p className="muted">Searching for a better plan with OR-Tools, then checking it in 600 simulated days. This takes a few seconds. Your plan stays as it is until you press Apply.</p>
         </div>
       )}
       {plan && !plan.changes.length && (
