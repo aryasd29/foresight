@@ -200,6 +200,10 @@ def build(actions: PendingActions) -> Registry:
     def wi_leave(ctx, a: TechLeaves):
         res = ctx.lane.what_if(resolve_tech(ctx.lane, a.technician), _time(a.leave_at))
         res["leave_at"] = fmt(res["leave_at"])
+        # counts of cars, not shares: label them so the model doesn't read 0.65 as 65%
+        for k, label in (("late_now", "expected_late_pickups_now"), ("late_if", "expected_late_pickups_if_they_leave"),
+                         ("late_after_replan", "expected_late_pickups_after_replan")):
+            res[label] = f"{res.pop(k):.1f} cars (average number of cars that miss their promised time)"
         for w in res["worse"]:
             w["before"], w["after"] = _pct(w["before"]), _pct(w["after"])
         res["simulation_only"] = True

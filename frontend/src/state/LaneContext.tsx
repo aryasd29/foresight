@@ -104,7 +104,8 @@ export function LaneProvider({ children }: { children: ReactNode }) {
     action()
       .then(s => {
         put(s)
-        setPanel(p => (p?.kind === 'report' ? null : p))
+        // forms that exist only to make this change close once it has worked
+        setPanel(p => (p?.kind === 'report' || p?.kind === 'optimise' ? null : p))
         if (done) setToast(before && s.kpis.scheduled ? `${done}: ${changeSummary(before, s.kpis)}.` : `${done}.`)
       })
       .catch(e => setError(e.message))
