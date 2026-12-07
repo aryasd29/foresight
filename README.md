@@ -2,6 +2,8 @@
 
 **Predictive dispatch for dealership service departments.** Team Vortex's prototype for Tek-Qubit: Women of Impact 2026 (Tekion), use case *Autonomous Appointment & Dispatch Orchestrator*.
 
+**GitHub repository:** [github.com/aryasd29/foresight](https://github.com/aryasd29/foresight), with the full commit history.
+
 A service manager promises every customer a pickup time, then spends the day finding out which promises will break. Foresight finds out first. It learns from the workshop's own repair-order history, replays the rest of today 1,000 times to see which cars will miss their promised time, and proposes a better plan: moving a car to another bay, re-ordering a queue, pulling a part from the sister store. Nothing changes until a person approves it.
 
 ![Today, in night mode](docs/today.png)
