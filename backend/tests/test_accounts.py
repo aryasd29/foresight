@@ -127,3 +127,38 @@ def test_removing_a_technician_unlinks_their_account():
                                                        "password": "bay-six-66"}).json()["user"]["id"]
     admin.delete("/api/technicians/farah")
     assert next(u for u in admin.get("/api/users").json() if u["id"] == uid)["tech_id"] is None
+
+
+def test_one_browser_is_one_person_and_signing_in_again_ends_the_old_session():
+    c = signed_in("neha")
+    neha_token = c.cookies.get("fs_session")
+    assert c.post("/api/auth/demo/meena").status_code == 200  # someone else signs in on the same browser
+    assert c.get("/api/auth/me").json()["user"]["id"] == "meena"
+    # Neha's session ended with that sign-in: a copy of her old cookie no longer works anywhere
+    old = TestClient(app)
+    old.cookies.set("fs_session", neha_token)
+    assert old.get("/api/auth/me").status_code == 401
+    # a different browser keeps its own sign-in
+    assert signed_in("vikram").get("/api/auth/me").json()["user"]["id"] == "vikram"
+
+
+def test_signing_out_stays_signed_out_after_a_restart():
+    from app.auth import Sessions
+    from app.main import auth, db
+    c = signed_in("sana")
+    token = c.cookies.get("fs_session")
+    assert c.post("/api/auth/logout").status_code == 200
+    restarted = Sessions("test-secret", db)  # what the server builds when it starts again
+    assert restarted.read(token) is None
+    assert auth.sessions.read(token) is None
+
+
+def test_demo_sign_in_only_opens_the_demo_accounts():
+    c = TestClient(app)
+    email = fresh_email()
+    me = c.post("/api/auth/signup", json={"name": "Priya S", "email": email, "password": "garage-2026",
+                                          "workshop": "Koramangala Motors"}).json()
+    listed = {a["id"] for a in TestClient(app).get("/api/auth/demo-accounts").json()}
+    assert me["user"]["id"] not in listed and {"neha", "meena", "vikram"} <= listed
+    r = TestClient(app).post(f"/api/auth/demo/{me['user']['id']}")
+    assert r.status_code == 404  # a real account can't be opened with one click

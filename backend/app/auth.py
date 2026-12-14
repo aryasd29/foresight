@@ -4,6 +4,9 @@
 * A session is an HMAC-signed token in an HttpOnly cookie. The secret comes from
   FORESIGHT_SECRET_KEY; without it one is made once and kept in the data folder, so
   sign-ins survive a restart. Changing a password ends that person's other sessions.
+* As on any website, a browser is signed in as one person at a time: signing in ends the browser's
+  previous session, and signing out ends it for good (ended sessions are kept in the database).
+* One-click demo sign-in only ever opens the built-in demo accounts (DEMO_IDS).
 * After 5 wrong passwords for one email, sign-in for that email pauses for 10 minutes.
 * New people join through one-time invite links; forgotten passwords are reset through
   one-time links an admin makes. Links are stored only as hashes.
@@ -20,7 +23,6 @@ import logging
 import os
 import re
 import secrets
-import sqlite3
 import threading
 import time
 from typing import Callable
@@ -111,7 +113,7 @@ class UserStore:
         return self._user(self.db.one(f"SELECT {self.COLS} FROM users WHERE id = ?", (uid,)))
 
     def by_email(self, email: str) -> User | None:
-        return self._user(self.db.one(f"SELECT {self.COLS} FROM users WHERE email = ?", (email.strip(),)))
+        return self._user(self.db.one(f"SELECT {self.COLS} FROM users WHERE lower(email) = lower(?)", (email.strip(),)))
 
     def add(self, user: User) -> User:
         try:
@@ -119,7 +121,7 @@ class UserStore:
                         " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         (user.id, user.name, user.email, user.role, user.store_id, user.tech_id, user.password_hash,
                          time.time()))
-        except sqlite3.IntegrityError:
+        except self.db.duplicate_errors:
             raise ValueError("Someone with that email already has an account.") from None
         return user
 
@@ -131,7 +133,7 @@ class UserStore:
         try:
             self.db.run("UPDATE users SET name = ?, email = ?, role = ?, store_id = ?, tech_id = ?, password_hash = ?"
                         " WHERE id = ?", (u.name, u.email, u.role, u.store_id, u.tech_id, u.password_hash, uid))
-        except sqlite3.IntegrityError:
+        except self.db.duplicate_errors:
             raise ValueError("Someone with that email already has an account.") from None
         return u
 
@@ -147,6 +149,8 @@ DEMO_USERS = [
     ("sana", "Sana M", "sana@bnmotors.in", "viewer", "s01", None),
     ("joel", "Joel D", "joel@wfmotors.in", "manager", "s02", None),
 ]
+# the only accounts one-click demo sign-in may open
+DEMO_IDS = frozenset(d[0] for d in DEMO_USERS)
 
 
 def seed_demo_users(store: UserStore, password: str | None) -> str | None:
@@ -155,7 +159,11 @@ def seed_demo_users(store: UserStore, password: str | None) -> str | None:
         return None
     pw = password or secrets.token_urlsafe(9)
     for uid, name, email, role, sid, tid in DEMO_USERS:
-        store.add(User(id=uid, name=name, email=email, role=role, store_id=sid, tech_id=tid, password_hash=hash_password(pw)))
+        try:
+            store.add(User(id=uid, name=name, email=email, role=role, store_id=sid, tech_id=tid,
+                           password_hash=hash_password(pw)))
+        except ValueError:
+            return None  # another copy of the server, starting at the same moment, made them first
     if not password:
         log.warning("Created demo accounts with a random password: %s (set FORESIGHT_DEMO_PASSWORD to choose one)", pw)
     return pw
@@ -183,27 +191,44 @@ def _pv(user: User) -> str:
 
 # ---------------------------------------------------------------- sign-in limits
 class Throttle:
-    """Pauses sign-in for an email after too many wrong passwords."""
+    """Pauses sign-in for an email after too many wrong passwords. With a database the count is kept there,
+    so every copy of the server sees the same count."""
 
-    def __init__(self, limit: int = 5, window_s: int = 600):
-        self.limit, self.window = limit, window_s
+    def __init__(self, limit: int = 5, window_s: int = 600, db: Database | None = None):
+        self.limit, self.window, self.db = limit, window_s, db
         self._fails: dict[str, list[float]] = {}
         self._lock = threading.Lock()
+
+    def _recent(self, key: str, now: float) -> list[float]:
+        if self.db:
+            return [r["at"] for r in self.db.all("SELECT at FROM sign_in_failures WHERE email = ? AND at > ? ORDER BY at",
+                                                (key, now - self.window))]
+        recent = [t for t in self._fails.get(key, []) if now - t < self.window]
+        self._fails[key] = recent
+        return recent
 
     def wait_s(self, key: str) -> int:
         with self._lock:
             now = time.time()
-            recent = [t for t in self._fails.get(key, []) if now - t < self.window]
-            self._fails[key] = recent
+            recent = self._recent(key, now)
             return int(self.window - (now - recent[0])) + 1 if len(recent) >= self.limit else 0
 
     def fail(self, key: str) -> None:
         with self._lock:
-            self._fails.setdefault(key, []).append(time.time())
+            now = time.time()
+            if self.db:
+                with self.db.transaction() as c:
+                    c.execute("INSERT INTO sign_in_failures (email, at) VALUES (?, ?)", (key, now))
+                    c.execute("DELETE FROM sign_in_failures WHERE at < ?", (now - self.window,))
+            else:
+                self._fails.setdefault(key, []).append(now)
 
     def clear(self, key: str) -> None:
         with self._lock:
-            self._fails.pop(key, None)
+            if self.db:
+                self.db.run("DELETE FROM sign_in_failures WHERE email = ?", (key,))
+            else:
+                self._fails.pop(key, None)
 
 
 # ---------------------------------------------------------------- invite and reset links
@@ -277,10 +302,15 @@ class Links:
 
 # ---------------------------------------------------------------- sessions
 class Sessions:
-    def __init__(self, secret: str | None):
+    """Signed session tokens. A token stays valid until it expires, unless it is ended first: by signing out,
+    or by a new sign-in in the same browser. Ended sessions are kept in the database (when there is one), so
+    a signed-out session stays signed out after a restart."""
+
+    def __init__(self, secret: str | None, db: Database | None = None):
         if not secret:
             log.warning("FORESIGHT_SECRET_KEY is not set: using a random key, so sign-ins end when the server restarts.")
         self.key = (secret or secrets.token_hex(32)).encode()
+        self.db = db
         self._revoked: dict[str, float] = {}
 
     def _sign(self, body: bytes) -> str:
@@ -302,26 +332,37 @@ class Sessions:
             data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
         except ValueError:
             return None
-        if data.get("exp", 0) < time.time() or data.get("sid") in self._revoked:
+        if data.get("exp", 0) < time.time() or self._ended(data.get("sid")):
             return None
         return data
 
+    def _ended(self, sid: str | None) -> bool:
+        if sid in self._revoked:
+            return True
+        return bool(sid and self.db and self.db.one("SELECT 1 FROM ended_sessions WHERE sid = ?", (sid,)))
+
     def revoke(self, token: str | None) -> None:
         data = self.read(token)
-        if data:
+        if not data:
+            return
+        now = time.time()
+        if self.db:
+            with self.db.transaction() as c:
+                c.execute("INSERT OR IGNORE INTO ended_sessions (sid, expires) VALUES (?, ?)", (data["sid"], data["exp"]))
+                c.execute("DELETE FROM ended_sessions WHERE expires < ?", (now,))
+        else:
             self._revoked[data["sid"]] = data["exp"]
-            now = time.time()
             for k in [k for k, exp in self._revoked.items() if exp < now]:
                 del self._revoked[k]
 
 
 class Auth:
     def __init__(self, users: UserStore, sessions: Sessions, demo_login: bool, links: Links | None = None,
-                 signup: bool = True):
+                 signup: bool = True, throttle: Throttle | None = None):
         self.users, self.sessions, self.demo_login = users, sessions, demo_login
         self.links = links
         self.signup = signup
-        self.throttle = Throttle()
+        self.throttle = throttle or Throttle()
 
     def session_user(self, token: str | None) -> User | None:
         data = self.sessions.read(token)
@@ -350,8 +391,9 @@ def _secret(db: Database) -> str:
         return os.environ["FORESIGHT_SECRET_KEY"]
     key = db.setting("secret_key")
     if not key:
-        key = secrets.token_hex(32)
-        db.set_setting("secret_key", key)
+        # if another copy of the server makes one at the same moment, the first one saved wins for both
+        db.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('secret_key', ?)", (secrets.token_hex(32),))
+        key = db.setting("secret_key")
         log.info("Made a signing key and kept it in the database, so sign-ins survive restarts.")
     return key
 
@@ -363,4 +405,5 @@ def _flag(name: str, default: str) -> bool:
 def from_env(db: Database) -> Auth:
     users = UserStore(db)
     seed_demo_users(users, os.environ.get("FORESIGHT_DEMO_PASSWORD") or None)
-    return Auth(users, Sessions(_secret(db)), _flag("FORESIGHT_DEMO_LOGIN", "1"), Links(db), _flag("FORESIGHT_SIGNUP", "1"))
+    return Auth(users, Sessions(_secret(db), db), _flag("FORESIGHT_DEMO_LOGIN", "1"), Links(db), _flag("FORESIGHT_SIGNUP", "1"),
+                Throttle(db=db))

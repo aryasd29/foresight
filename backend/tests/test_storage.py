@@ -1,22 +1,15 @@
-"""The SQLite database: saving, history across days, all-or-nothing saves, and moving the old JSON files in."""
+"""The database (SQLite and Postgres): saving, history across days, all-or-nothing saves, two server copies
+sharing one day, and moving the old JSON files in."""
 import json
-import sqlite3
 
 import pytest
 
 from app.auth import UserStore, User, Links
 from app.audit import AuditTrail
-from app.db import Database, import_files
+from app.db import SqliteDatabase, import_files
 from app.lane import Lane
 from app.main import stores
 from app.models import EventIn
-
-
-@pytest.fixture()
-def db(tmp_path):
-    d = Database(tmp_path / "foresight.db")
-    yield d
-    d.close()
 
 
 def day(db, store="t01"):
@@ -53,14 +46,21 @@ def test_a_save_is_all_or_nothing(db):
     before = db.one("SELECT state FROM days WHERE store_id = 't01'")["state"]
     logged = len(db.all("SELECT id FROM activity"))
     # the day row is written first, then the log: make the log fail, and the day must not change either
-    db.run("CREATE TRIGGER fail BEFORE INSERT ON activity BEGIN SELECT RAISE(ABORT, 'disk full'); END")
-    with pytest.raises(sqlite3.DatabaseError):
+    if db.kind == "sqlite":
+        db.run("CREATE TRIGGER fail BEFORE INSERT ON activity BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    else:
+        db.run("CREATE FUNCTION fail_insert() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'disk full'; END $$"
+               " LANGUAGE plpgsql")
+        db.run("CREATE TRIGGER fail BEFORE INSERT ON activity FOR EACH ROW EXECUTE FUNCTION fail_insert()")
+    with pytest.raises(Exception, match="disk full"):
         with lane.acting("Neha Rao", "neha", None, "manager"):
             lane.event(EventIn(kind="cancellation", job_id="ro-51013"))
     assert db.one("SELECT state FROM days WHERE store_id = 't01'")["state"] == before
     assert len(db.all("SELECT id FROM activity")) == logged
-    db.run("DROP TRIGGER fail")
-    lane.save()  # the next save writes what was missed
+    assert lane.world.jobs["ro-51013"].status != "cancelled", "the failed change was dropped from memory too"
+    db.run("DROP TRIGGER fail" if db.kind == "sqlite" else "DROP TRIGGER fail ON activity")
+    with lane.acting("Neha Rao", "neha", None, "manager"):
+        lane.event(EventIn(kind="cancellation", job_id="ro-51013"))
     assert db.one("SELECT state FROM days WHERE store_id = 't01'")["state"] != before
     assert len(db.all("SELECT id FROM activity")) > logged
 
@@ -101,7 +101,7 @@ def test_old_json_files_are_moved_in_once(tmp_path):
     (folder / "audit.log").write_text(json.dumps({"at": 1, "store": "s01", "user": "Neha Rao", "action": "signed in"})
                                       + "\nnot json\n")
     (folder / "secret.key").write_text("abc123")
-    db = Database(folder / "foresight.db")
+    db = SqliteDatabase(folder / "foresight.db")
     try:
         moved = import_files(db, folder)
         assert set(moved) == {"stores.json", "users.json", "state-s01.json", "audit.log", "secret.key"}
@@ -116,3 +116,32 @@ def test_old_json_files_are_moved_in_once(tmp_path):
         assert lane.notices[-1].text == "from the file"
     finally:
         db.close()
+
+
+def test_two_server_copies_share_one_day(db):
+    """As when hosted: two copies of the server, each with the day in memory, take turns changing it."""
+    a, b = day(db), day(db)
+    with a.acting("Neha Rao", "neha", None, "manager"):
+        a.event(EventIn(kind="cancellation", job_id="ro-51013"))
+    # b hasn't seen that change yet; its next change must build on it, not overwrite it
+    with b.acting("Meena", "meena", "meena", "technician"):
+        b.event(EventIn(kind="message", tech_id="meena", note="second copy"))
+    c = day(db)
+    assert c.world.jobs["ro-51013"].status == "cancelled", "the first copy's change survived"
+    assert c.notices[-1].text == "second copy"
+    assert c.rev == b.rev and c.rev > 1
+    a.catch_up()  # a read: a notices it is behind and reads the day again
+    assert a.rev == b.rev and a.notices[-1].text == "second copy"
+
+
+def test_a_saved_change_is_announced_once(db):
+    lane = day(db)
+    heard = []
+    lane.on_saved = lambda store, rev: heard.append((store, rev))
+    with lane.acting("Neha Rao", "neha", None, "manager"):
+        lane.event(EventIn(kind="cancellation", job_id="ro-51013"))
+    assert heard == [("t01", lane.rev)]
+    with pytest.raises(Exception):
+        with lane.acting("Neha Rao", "neha", None, "manager"):
+            lane.event(EventIn(kind="cancellation", job_id="no-such-car"))
+    assert len(heard) == 1, "a failed change is not announced"

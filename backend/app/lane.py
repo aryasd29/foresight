@@ -17,6 +17,7 @@ import json
 import logging
 import threading
 import time
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from .csvio import read_bookings, read_technicians, slug
@@ -55,6 +56,10 @@ class Lane:
         # which day this is for the workshop (it goes up each time a new day is loaded), and what of it is
         # already in the database: how many log entries, and each notification as last saved
         self.day_no = 0
+        # goes up with every save; a copy of the server that sees a higher number in the database reloads
+        self.rev = 0
+        # called with (store_id, rev) once a change is saved, to tell every open screen
+        self.on_saved = None
         self._logged = 0
         self._notices_saved: dict[int, str] = {}
         # the signed-in person whose request is being handled: stamped on log entries and notifications
@@ -117,7 +122,7 @@ class Lane:
             self.recs = recommend(self.world)
 
     def _open_saved_day(self) -> bool:
-        row = self.db.one("SELECT day_no, state FROM days WHERE store_id = ?", (self.store_id,))
+        row = self.db.one("SELECT day_no, state, rev FROM days WHERE store_id = ?", (self.store_id,))
         if row is None:
             return False
         try:
@@ -129,12 +134,13 @@ class Lane:
                 day)]
             d["notices"] = [json.loads(r["data"]) for r in self.db.all(
                 "SELECT data FROM (SELECT id, data FROM notices WHERE store_id = ? AND day_no = ? ORDER BY id DESC"
-                " LIMIT ?) ORDER BY id", (*day, MAX_NOTICES))]
+                " LIMIT ?) AS recent ORDER BY id", (*day, MAX_NOTICES))]
             self.restore(d)
         except Exception:  # noqa: BLE001 - a damaged saved day must never stop the app
             log.exception("Could not open the saved day for %s; starting a fresh one.", self.store_id)
             return False
         self.day_no = row["day_no"]
+        self.rev = self.version = row["rev"]
         self._logged = len(self.log)
         self._notices_saved = {n.id: n.model_dump_json() for n in self.notices}
         return True
@@ -149,12 +155,15 @@ class Lane:
             new_log = self.log[: max(0, len(self.log) - self._logged)]
             changed = [(n, js) for n in self.notices if self._notices_saved.get(n.id) != (js := n.model_dump_json())]
             now = time.time()
+            rev = self.rev + 1
             with self.db.transaction() as c:
                 if day:
-                    c.execute("INSERT INTO days (store_id, day_no, state, saved_at) VALUES (?, ?, ?, ?) ON CONFLICT"
+                    c.execute("INSERT INTO days (store_id, day_no, state, saved_at, rev) VALUES (?, ?, ?, ?, ?) ON CONFLICT"
                               " (store_id) DO UPDATE SET day_no = excluded.day_no, state = excluded.state,"
-                              " saved_at = excluded.saved_at",
-                              (self.store_id, self.day_no, json.dumps(self.snapshot(with_rows=False)), now))
+                              " saved_at = excluded.saved_at, rev = excluded.rev",
+                              (self.store_id, self.day_no, json.dumps(self.snapshot(with_rows=False)), now, rev))
+                else:
+                    c.execute("UPDATE days SET rev = ?, saved_at = ? WHERE store_id = ?", (rev, now, self.store_id))
                 c.executemany("INSERT INTO activity (store_id, day_no, at, clock, agent, text, job_ids, by)"
                               " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                               [(self.store_id, self.day_no, now, e.time, e.agent, e.text, json.dumps(e.job_ids), e.by)
@@ -164,6 +173,7 @@ class Lane:
                               " handled_by = excluded.handled_by, data = excluded.data",
                               [(self.store_id, self.day_no, n.id, n.at, n.to, n.kind, n.title, n.handled_by, js)
                                for n, js in changed])
+            self.rev = self.version = rev
             self._logged = len(self.log)
             self._notices_saved.update({n.id: js for n, js in changed})
             if len(self._notices_saved) > len(self.notices):  # forget the ones that have left the bell
@@ -246,35 +256,67 @@ class Lane:
     def _log(self, agent: str, text: str, job_ids: list[str] | None = None) -> None:
         self.log.insert(0, LogEntry(time=self.world.clock, agent=agent, text=text, job_ids=job_ids or [], by=self.actor))
 
+    def _behind(self) -> bool:
+        row = self.db.one("SELECT rev FROM days WHERE store_id = ? FOR UPDATE" if self.db.shared and self.db.in_transaction
+                          else "SELECT rev FROM days WHERE store_id = ?", (self.store_id,))
+        return row is not None and row["rev"] != self.rev
+
+    def catch_up(self) -> None:
+        """Read the day again if another copy of the server has saved a newer one."""
+        if not self.db or self.db.in_transaction or not self._behind():
+            return
+        with self.lock:
+            if self._behind():  # a change made by this copy may have finished while waiting for the lock
+                self._open_saved_day()
+
+    @contextmanager
+    def _unit(self):
+        """One change to the day. Catch up with any newer save, make the change, save it. If anything fails,
+        nothing is saved and the day is read again, so memory never holds half a change. Once saved, open
+        screens are told.
+
+        On a database several server copies share (Postgres), the whole change is one transaction that starts
+        by locking this store's row, so no other copy changes the day at the same time."""
+        with self.lock:
+            if not self.db:
+                yield
+                return
+            nested = self.db.in_transaction
+            try:
+                with self.db.transaction() if self.db.shared else nullcontext():
+                    if self._behind():
+                        self._open_saved_day()
+                    yield
+            except BaseException:
+                if not nested:
+                    self._open_saved_day()  # throw away whatever the failed change left in memory
+                raise
+            if not nested and self.on_saved:
+                try:
+                    self.on_saved(self.store_id, self.rev)
+                except Exception:  # noqa: BLE001 - telling screens must never undo a saved change
+                    log.exception("Could not announce the change to %s", self.store_id)
+
+    @contextmanager
     def acting(self, name: str | None, uid: str | None = None, tech_id: str | None = None, role: str | None = None):
         """Wrap every change a person makes: `with lane.acting(user.name, user.id, user.tech_id, user.role): ...`
 
         Log entries and notifications record who made the change. When the change succeeds, technicians
         whose bay changed are told, the version moves on (so open screens refresh) and the day is saved."""
-        lane = self
-
-        class _Acting:
-            def __enter__(self):
-                lane.lock.acquire()
-                self.prev = (lane.actor, lane.actor_id, lane.actor_tech, lane.actor_role)
-                lane.actor, lane.actor_id, lane.actor_tech, lane.actor_role = name, uid, tech_id, role
-                self.plan = {t: list(q) for t, q in lane.world.plan.items()}
-                self.jobs = set(lane.world.jobs)
-                lane._told, lane._reloaded = set(), False
-                return lane
-
-            def __exit__(self, exc_type, *exc):
-                try:
-                    if exc_type is None:
-                        if not lane._reloaded:
-                            lane._queue_notices(self.plan, self.jobs)
-                        lane.touch()
-                        lane.save()
-                finally:
-                    lane.actor, lane.actor_id, lane.actor_tech, lane.actor_role = self.prev
-                    lane.lock.release()
-                return False
-        return _Acting()
+        with self._unit():
+            prev = (self.actor, self.actor_id, self.actor_tech, self.actor_role)
+            self.actor, self.actor_id, self.actor_tech, self.actor_role = name, uid, tech_id, role
+            plan = {t: list(q) for t, q in self.world.plan.items()}
+            jobs = set(self.world.jobs)
+            self._told, self._reloaded = set(), False
+            try:
+                yield self
+                if not self._reloaded:
+                    self._queue_notices(plan, jobs)
+                self.touch()
+                self.save()
+            finally:
+                self.actor, self.actor_id, self.actor_tech, self.actor_role = prev
 
     def touch(self) -> None:
         self.version += 1
@@ -317,7 +359,7 @@ class Lane:
             return sum(1 for n in self.notices if self._sees(n, uid, can_plan, tech_id) and uid not in n.read_by)
 
     def mark_read(self, uid: str, can_plan: bool, tech_id: str | None, ids: list[int] | None) -> None:
-        with self.lock:
+        with self._unit():
             want = None if ids is None else set(ids)
             for n in self.notices:
                 if (want is None or n.id in want) and self._sees(n, uid, can_plan, tech_id) and uid not in n.read_by:

@@ -49,25 +49,29 @@ _load_env()
 
 from . import assistant as ai  # noqa: E402
 from .audit import AuditTrail  # noqa: E402
-from .auth import (COOKIE, ROLE_LABEL, SESSION_HOURS, User, from_env, hash_password, password_problem,  # noqa: E402
+from .auth import (COOKIE, DEMO_IDS, ROLE_LABEL, SESSION_HOURS, User, from_env, hash_password, password_problem,  # noqa: E402
                    valid_email, verify_password)
 from .lane import Lane, LaneError  # noqa: E402
 from .models import (ChatIn, ClockIn, EventIn, HandleIn, InviteIn, JoinIn, LoginIn, MoveIn, NewJob,  # noqa: E402
                      NewTechnician, NewUser, PasswordIn, ReadIn, ResetIn, SettingsIn, SignupIn, TechnicianUpdate,
                      UserUpdate, WhatIfIn)
-from .db import Database, import_files  # noqa: E402
+from .db import Database, connect, import_files  # noqa: E402
+from .live import Live  # noqa: E402
 from .stores import Stores  # noqa: E402
 
 DATA = Path(os.environ.get("FORESIGHT_DATA_DIR", Path(__file__).resolve().parents[1] / "data"))
-DATA.mkdir(parents=True, exist_ok=True)
 
-db = Database(DATA / "foresight.db")
-import_files(db, DATA)  # once: what earlier versions kept in JSON files
+db = connect(DATA)
+if db.kind == "sqlite":
+    import_files(db, DATA)  # once: what earlier versions kept in JSON files
 stores = Stores(db)
 auth = from_env(db)
 audit = AuditTrail(db)
-assistant = ai.create()
-SECURE_COOKIE = os.environ.get("FORESIGHT_COOKIE_SECURE", "0").lower() in ("1", "true", "yes")
+assistant = ai.create(db=db)
+live = Live(auth.sessions.key)
+stores.on_saved = lambda store_id, rev: live.announce(store_id)
+# cookies only over https: on by default when hosted on Vercel (always https), off for http://localhost
+SECURE_COOKIE = os.environ.get("FORESIGHT_COOKIE_SECURE", "1" if os.environ.get("VERCEL") else "0").lower() in ("1", "true", "yes")
 # what a technician may report, always about the cars in their own bay (or themselves, for leaving early)
 TECH_EVENTS = {"job_overrun", "part_delay", "part_arrived", "part_needed", "extra_work", "job_start", "job_done",
                "message", "tech_leaves"}
@@ -115,7 +119,10 @@ def health():
             "demo_login": auth.demo_login, "signup": auth.signup}
 
 
-def _session(response: Response, user: User, how: str) -> dict:
+def _session(request: Request, response: Response, user: User, how: str) -> dict:
+    """Sign `user` in on this browser. Whatever session the browser had before ends here, as on any website:
+    one browser is signed in as one person at a time, in every tab."""
+    auth.sessions.revoke(request.cookies.get(COOKIE))
     response.set_cookie(COOKIE, auth.sessions.issue(user), httponly=True, samesite="lax", secure=SECURE_COOKIE,
                         max_age=SESSION_HOURS * 3600, path="/")
     audit.record(user.store_id, user.name, "signed in", how)
@@ -123,7 +130,7 @@ def _session(response: Response, user: User, how: str) -> dict:
 
 
 @app.post("/api/auth/login")
-def login(body: LoginIn, response: Response):
+def login(body: LoginIn, request: Request, response: Response):
     key = body.email.strip().lower()
     wait = auth.throttle.wait_s(key)
     if wait:
@@ -135,7 +142,7 @@ def login(body: LoginIn, response: Response):
         audit.record(user.store_id if user else None, body.email[:80], "failed sign-in")
         raise HTTPException(status_code=401, detail="That email and password don't match an account.")
     auth.throttle.clear(key)
-    return _session(response, user, "password")
+    return _session(request, response, user, "password")
 
 
 def _new_id(email: str) -> str:
@@ -156,7 +163,7 @@ def _check_new_account(email: str, password: str) -> None:
 
 
 @app.post("/api/auth/signup")
-def signup(body: SignupIn, response: Response):
+def signup(body: SignupIn, request: Request, response: Response):
     """Create a new workshop and its first admin account."""
     if not auth.signup:
         raise HTTPException(status_code=403, detail="New workshops can't sign up on this server. Ask your admin for an invite.")
@@ -169,7 +176,7 @@ def signup(body: SignupIn, response: Response):
     user = auth.users.add(User(id=_new_id(body.email), name=body.name.strip(), email=body.email.strip().lower(),
                                role="admin", store_id=sid, password_hash=hash_password(body.password)))
     audit.record(sid, user.name, "created workshop", body.workshop.strip())
-    return _session(response, user, "new workshop")
+    return _session(request, response, user, "new workshop")
 
 
 def _link_or_404(code: str, kind: str):
@@ -198,7 +205,7 @@ def link_info(code: str):
 
 
 @app.post("/api/auth/join")
-def join(body: JoinIn, response: Response):
+def join(body: JoinIn, request: Request, response: Response):
     link = _link_or_404(body.code, "invite")
     if link.email and link.email.lower() != body.email.strip().lower():
         raise HTTPException(status_code=400, detail=f"This invite is for {link.email}. Use that email, or ask for a new invite.")
@@ -209,11 +216,11 @@ def join(body: JoinIn, response: Response):
                                password_hash=hash_password(body.password)))
     auth.links.use(link.id)
     audit.record(link.store_id, user.name, "joined with invite", f"{user.email} as {ROLE_LABEL[user.role]}")
-    return _session(response, user, "invite")
+    return _session(request, response, user, "invite")
 
 
 @app.post("/api/auth/reset")
-def reset_password(body: ResetIn, response: Response):
+def reset_password(body: ResetIn, request: Request, response: Response):
     link = _link_or_404(body.code, "reset")
     user = auth.users.get(link.uid or "")
     if user is None:
@@ -224,11 +231,12 @@ def reset_password(body: ResetIn, response: Response):
     auth.links.use(link.id)
     auth.throttle.clear(user.email.lower())
     audit.record(user.store_id, user.name, "reset password", "with a reset link")
-    return _session(response, user, "reset link")
+    live.announce(user.store_id, "accounts")
+    return _session(request, response, user, "reset link")
 
 
 @app.post("/api/auth/password")
-def change_password(body: PasswordIn, response: Response, user: User = Depends(auth.current_user)):
+def change_password(body: PasswordIn, request: Request, response: Response, user: User = Depends(auth.current_user)):
     if not verify_password(body.current, user.password_hash):
         raise HTTPException(status_code=400, detail="Your current password isn't right.")
     if problem := password_problem(body.new):
@@ -238,25 +246,28 @@ def change_password(body: PasswordIn, response: Response, user: User = Depends(a
     user = auth.users.update(user.id, password_hash=hash_password(body.new))
     audit.record(user.store_id, user.name, "changed password")
     # the old password's sessions (other devices) stop working; this one carries on with a fresh cookie
-    return _session(response, user, "after password change")
+    out = _session(request, response, user, "after password change")
+    live.announce(user.store_id, "accounts")
+    return out
 
 
 @app.get("/api/auth/demo-accounts")
 def demo_accounts():
     if not auth.demo_login:
         return []
+    # only the built-in demo accounts: never anyone who signed up or was invited
     return [{"id": u.id, "name": u.name, "role": u.role, "role_label": ROLE_LABEL[u.role], "store": stores.name(u.store_id)}
-            for u in auth.users.all()]
+            for u in auth.users.all() if u.id in DEMO_IDS]
 
 
 @app.post("/api/auth/demo/{user_id}")
-def demo_login(user_id: str, response: Response):
+def demo_login(user_id: str, request: Request, response: Response):
     if not auth.demo_login:
         raise HTTPException(status_code=404, detail="Demo sign-in is turned off on this server.")
-    user = auth.users.get(user_id)
+    user = auth.users.get(user_id) if user_id in DEMO_IDS else None
     if user is None:
         raise HTTPException(status_code=404, detail="No such demo account.")
-    return _session(response, user, "demo account")
+    return _session(request, response, user, "demo account")
 
 
 @app.post("/api/auth/logout")
@@ -367,10 +378,28 @@ def handle_notification(nid: int, body: HandleIn, user: User = Depends(plan)):
     return {"state": state, "notifications": lane_of(user).notices_for(*_who(user))}
 
 
+@app.get("/api/live")
+def live_config(user: User = Depends(view)):
+    """How this screen hears about changes: see live.py."""
+    return live.config(user.store_id)
+
+
+@app.get("/api/pulse")
+def pulse(user: User = Depends(view)):
+    """What a screen checks when it hears that something changed: is the day newer than mine, how many
+    notifications are unread, and is my account still the same (a 401 means signed out)."""
+    lane = lane_of(user)
+    return {"version": lane.version, "unread": lane.unread_count(*_who(user)),
+            "account": f"{user.store_id}|{user.role}|{user.tech_id or ''}"}
+
+
 @app.get("/api/stream")
 async def stream(request: Request, user: User = Depends(view)):
     """Server-sent events: a message whenever the store's day changes or this person's unread count changes,
-    so every open screen stays current without reloading. The browser reconnects by itself if it drops."""
+    so every open screen stays current without reloading. The browser reconnects by itself if it drops.
+    Only used when one server stays running (see live.py); hosted, screens use /api/live instead."""
+    if live.mode != "sse":
+        raise HTTPException(status_code=409, detail="Live updates come through /api/live on this server.")
     lane = lane_of(user)
     token = request.cookies.get(COOKIE)
     shape = (user.role, user.tech_id, user.store_id)
@@ -564,6 +593,7 @@ def update_user(uid: str, body: UserUpdate, user: User = Depends(admin)):
     changes = body.model_dump(exclude_none=True)
     updated = auth.users.update(uid, **changes)
     audit.record(user.store_id, user.name, "changed account", f"{updated.email}: {changes}")
+    live.announce(user.store_id, "accounts")
     return updated.public()
 
 
@@ -576,6 +606,7 @@ def delete_user(uid: str, user: User = Depends(admin)):
         raise HTTPException(status_code=400, detail="You can't remove your own account.")
     auth.users.remove(uid)
     audit.record(user.store_id, user.name, "removed account", target.email)
+    live.announce(user.store_id, "accounts")
     return {"ok": True}
 
 

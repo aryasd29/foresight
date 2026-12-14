@@ -60,10 +60,11 @@ Pages: Today (the dial is the chance every car is on time; lanes per technician;
 
 
 class Assistant:
-    def __init__(self, registry: Registry, actions: PendingActions, settings: AISettings, provider: LLMProvider | None = None):
+    def __init__(self, registry: Registry, actions: PendingActions, settings: AISettings, provider: LLMProvider | None = None,
+                 db=None):
         self.registry, self.actions, self.settings = registry, actions, settings
         self.provider = provider or build_provider(settings)
-        self.conversations = Conversations(settings.max_history_messages)
+        self.conversations = Conversations(settings.max_history_messages, db=db)
 
     def _finish(self, conv, answer: str) -> None:
         # Numbers must be fetched fresh every turn anyway, so the bulky tool calls and results of finished
@@ -78,6 +79,12 @@ class Assistant:
 
     def chat(self, user: User, lane: Lane, store_name: str, message: str, conversation_id: str | None) -> dict[str, Any]:
         conv = self.conversations.get(conversation_id, user)
+        try:
+            return self._turn(conv, user, lane, store_name, message)
+        finally:
+            self.conversations.save(conv)
+
+    def _turn(self, conv, user: User, lane: Lane, store_name: str, message: str) -> dict[str, Any]:
         text = (message or "").strip()
         base = {"conversation_id": conv.id, "model": self.provider.model, "tools": [], "pending_actions": []}
         if not text:

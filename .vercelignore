@@ -1,0 +1,11 @@
+# never uploaded to Vercel, even when deploying from this computer
+backend/.venv
+backend/.env
+backend/data/foresight.db*
+backend/data/secret.key
+frontend/node_modules
+frontend/dist
+**/__pycache__
+.claude
+.DS_Store
+submission

@@ -5,5 +5,9 @@ ortools>=9.10
 python-multipart>=0.0.9
 pydantic>=2.6
 httpx>=0.27
+# Postgres, used when DATABASE_URL is set (hosted); without it Foresight uses a SQLite file
+psycopg[binary]>=3.2
+psycopg-pool>=3.2
 # tests
 pytest>=8
+# optional: also run the database tests on a throwaway Postgres (pip install pgserver)

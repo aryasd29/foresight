@@ -62,6 +62,15 @@ export interface Notice {
   handled_by: string | null; handled_at: number | null; resolution: 'approved' | 'declined' | 'done' | null; read: boolean
 }
 export interface Notices { items: Notice[]; unread: number }
+
+/** How this screen hears about changes (see the server's live.py). */
+export type LiveConfig =
+  | { mode: 'sse' }
+  | { mode: 'poll'; every: number }
+  | { mode: 'supabase'; url: string; key: string; channel: string; every: number }
+
+/** What a screen checks when it hears that something changed. */
+export interface Pulse { version: number; unread: number; account: string }
 export interface LinkInfo { kind: 'invite' | 'reset'; store: string; role: Role | null; role_label: string | null; email: string | null; bay?: string | null; name?: string }
 export interface Invite { id: string; role: Role; role_label: string; tech_id: string | null; email: string | null; created_by: string | null; expires: number; path?: string }
 

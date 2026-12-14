@@ -10,9 +10,11 @@ from .core import ActionError, PendingActions
 from .lane_tools import build
 
 
-def create(settings: AISettings | None = None, provider=None) -> Assistant:
-    actions = PendingActions()
-    return Assistant(build(actions), actions, settings or AISettings.from_env(), provider)
+def create(settings: AISettings | None = None, provider=None, db=None) -> Assistant:
+    """With `db`, conversations and the Apply buttons are kept in the database (needed when several copies of
+    the server run, as when hosted); without it they live in memory."""
+    actions = PendingActions(db)
+    return Assistant(build(actions), actions, settings or AISettings.from_env(), provider, db=db)
 
 
 __all__ = ["Assistant", "AISettings", "ActionError", "create"]

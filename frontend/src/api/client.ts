@@ -1,4 +1,4 @@
-import type { AuditRow, ChatReply, Compare, DemoAccount, Explanation, Health, Invite, LaneState, Learned, LinkInfo, Me, Notices, PlanPreview, PendingAction, Session } from '../types'
+import type { AuditRow, ChatReply, Compare, DemoAccount, Explanation, Health, Invite, LaneState, Learned, LinkInfo, LiveConfig, Me, Notices, PlanPreview, PendingAction, Pulse, Session } from '../types'
 
 /** Called when the server says the session has ended, so the app can show the sign-in page. */
 let onSignedOut: (() => void) | null = null
@@ -44,6 +44,8 @@ export const api = {
   changePassword: (current: string, next: string) => call<Session>('/auth/password', json('POST', { current, new: next })),
 
   notifications: () => call<Notices>('/notifications'),
+  live: () => call<LiveConfig>('/live'),
+  pulse: () => call<Pulse>('/pulse'),
   readNotifications: (ids?: number[]) => call<Notices>('/notifications/read', json('POST', { ids: ids ?? null })),
   handleNotification: (id: number, resolution: 'approved' | 'declined' | 'done') =>
     call<{ state: LaneState; notifications: Notices }>(`/notifications/${id}/handle`, json('POST', { resolution })),

@@ -15,11 +15,11 @@ class AuditTrail:
         self.db = db
 
     def record(self, store_id: str | None, user: str | None, action: str, detail: str = "") -> None:
-        self.db.run("INSERT INTO audit (at, store_id, user, action, detail) VALUES (?, ?, ?, ?, ?)",
+        self.db.run('INSERT INTO audit (at, store_id, "user", action, detail) VALUES (?, ?, ?, ?, ?)',
                     (round(time.time(), 3), store_id, user, action, detail[:500]))
 
     def recent(self, store_id: str, limit: int = 100) -> list[dict]:
-        rows = self.db.all("SELECT at, store_id, user, action, detail FROM audit WHERE store_id = ?"
+        rows = self.db.all('SELECT at, store_id, "user", action, detail FROM audit WHERE store_id = ?'
                            " ORDER BY id DESC LIMIT ?", (store_id, limit))
         return [{"at": r["at"], "store": r["store_id"], "user": r["user"], "action": r["action"],
                  "detail": r["detail"]} for r in rows]

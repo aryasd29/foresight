@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api/client'
+import { listen } from './live'
 import type { ChatMessage, Compare, LaneState, Notice, Notices, PendingAction, ReportKind } from '../types'
 
 export type Panel =
@@ -122,35 +123,21 @@ export function LaneProvider({ children }: { children: ReactNode }) {
     if (!inFlight.current) api.state().then(put).catch(() => { /* shown by the stream's status */ })
   }, [put])
 
-  // Live updates: the server sends a message whenever the store's day or this person's notifications change.
+  // Live updates: told whenever the store's day or this person's notifications change (see live.ts).
   useEffect(() => {
-    let es: EventSource | null = null
-    let retry: ReturnType<typeof setTimeout> | undefined
-    let closed = false
-    const connect = () => {
-      es = new EventSource('/api/stream')
-      es.onopen = () => setLive('live')
-      es.onmessage = ev => {
-        setLive('live')
-        try {
-          const d = JSON.parse(ev.data) as { version: number; unread: number }
-          if (latest.current && d.version !== latest.current.version) pullState()
-        } catch { /* a malformed message: the next one will do */ }
-        pullNotices()
-      }
-      es.addEventListener('signout', () => { es?.close(); api.state().catch(() => { /* a 401 shows the sign-in page */ }) })
-      es.addEventListener('account', () => { es?.close(); window.location.reload() })
-      es.onerror = () => {
-        setLive('offline')
-        // the browser retries by itself unless the server refused the connection outright
-        if (es?.readyState === EventSource.CLOSED && !closed) {
-          retry = setTimeout(() => { api.state().then(s => { put(s); connect() }).catch(() => { /* a 401 shows the sign-in page */ }) }, 5000)
-        }
-      }
-    }
-    connect()
-    return () => { closed = true; es?.close(); if (retry) clearTimeout(retry) }
-  }, [pullNotices, pullState, put])
+    let heard: { version: number; unread: number } | null = null
+    return listen({
+      onPulse: p => {
+        const prev = heard
+        heard = p
+        if (latest.current && p.version !== latest.current.version) pullState()
+        if (!prev || prev.version !== p.version || prev.unread !== p.unread) pullNotices()
+      },
+      onStatus: setLive,
+      onSignedOut: () => { api.state().catch(() => { /* a 401 shows the sign-in page */ }) },
+      onAccountChanged: () => window.location.reload(),
+    })
+  }, [pullNotices, pullState])
 
   const readNotices = useCallback((ids?: number[]) => {
     api.readNotifications(ids).then(takeNotices).catch(() => { /* not worth interrupting anyone for */ })

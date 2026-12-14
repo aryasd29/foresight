@@ -24,9 +24,11 @@ class Stores:
         self.db = db
         if self.db.one("SELECT 1 FROM stores LIMIT 1") is None:
             with db.transaction() as c:
-                c.executemany("INSERT INTO stores (id, name, start, created) VALUES (?, ?, ?, ?)",
+                c.executemany("INSERT OR IGNORE INTO stores (id, name, start, created) VALUES (?, ?, ?, ?)",
                               [(m["id"], m["name"], m["start"], time.time()) for m in DEFAULT_STORES])
         self._lanes: dict[str, Lane] = {}
+        # called with (store_id, rev) after a change to a store's day is saved, to tell open screens
+        self.on_saved = None
         self._lock = threading.Lock()
         # history is the dealer group's; learning it once is enough for every store in this prototype
         self._learned = learn(DATA_DIR / "history")
@@ -55,10 +57,17 @@ class Stores:
         return r["name"] if r else store_id
 
     def lane(self, store_id: str) -> Lane:
+        """The store's day, as last saved. Another copy of the server may have changed it since this copy last
+        looked; then it is read again from the database (about 30 ms)."""
         with self._lock:
-            if store_id not in self._lanes:
+            lane = self._lanes.get(store_id)
+            if lane is None:
                 m = self.db.one("SELECT start FROM stores WHERE id = ?", (store_id,))
                 if m is None:
                     raise KeyError(store_id)
-                self._lanes[store_id] = Lane(db=self.db, store_id=store_id, start=m["start"], learned=self._learned)
-            return self._lanes[store_id]
+                lane = self._lanes[store_id] = Lane(db=self.db, store_id=store_id, start=m["start"],
+                                                    learned=self._learned)
+                lane.on_saved = lambda sid, rev: self.on_saved and self.on_saved(sid, rev)
+                return lane
+        lane.catch_up()
+        return lane

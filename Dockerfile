@@ -25,11 +25,13 @@ COPY backend/data/sample ./data/sample
 COPY backend/scripts ./scripts
 COPY --from=web /web/dist ./web
 
-# run as a normal user; /data holds saved days, accounts and the audit log
+# run as a normal user; /data holds the database (mount a volume there: docker-compose.yml does, and on a
+# hosting service attach a persistent disk or volume at /data). No VOLUME line, because some hosts refuse it.
 RUN useradd --create-home --uid 10001 foresight && mkdir -p /data && chown foresight /data
 USER foresight
-VOLUME ["/data"]
 EXPOSE 8000
+# Hosting services pass the port to listen on in PORT; locally it is 8000. The app sits behind the host's
+# proxy, so it trusts the proxy's forwarded headers for the visitor's address and HTTPS.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health', timeout=4).status == 200 else 1)"
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+  CMD python -c "import os,urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:%s/api/health' % os.environ.get('PORT', '8000'), timeout=4).status == 200 else 1)"
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips '*'"]

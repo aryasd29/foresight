@@ -145,3 +145,60 @@ def test_a_technician_hears_when_their_own_report_reshapes_their_bay(neha, meena
         assert mine and mine[0]["title"] == "Foresight re-planned your bay"
     else:
         assert not mine
+
+
+# ---------------------------------------------------------------- how screens hear about changes
+def test_how_screens_listen_is_picked_from_the_settings():
+    from app.live import Live
+    assert Live(b"k", {}).mode == "sse", "one server that stays running: an open connection per screen"
+    assert Live(b"k", {"VERCEL": "1"}).mode == "poll", "hosted without Supabase: screens check every few seconds"
+    hosted = Live(b"k", {"VERCEL": "1", "SUPABASE_URL": "https://abc.supabase.co/", "SUPABASE_ANON_KEY": "pub"})
+    cfg = hosted.config("s01")
+    assert cfg["mode"] == "supabase" and cfg["url"] == "https://abc.supabase.co" and cfg["key"] == "pub"
+    assert cfg["channel"] == hosted.channel("s01") != hosted.channel("s02")
+    assert "s01" not in cfg["channel"] and Live(b"other", {}).channel("s01") != cfg["channel"], \
+        "the channel can't be guessed without the server's secret key"
+    assert Live(b"k", {"FORESIGHT_LIVE": "supabase"}).mode == "poll", "asked for Supabase without its settings"
+
+
+def test_a_saved_change_is_sent_to_supabase(monkeypatch, neha, meena):
+    import httpx
+    from app import main
+    from app.live import Live
+    sent = []
+
+    def broadcast(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(202)
+
+    hosted = Live(b"k", {"SUPABASE_URL": "https://abc.supabase.co", "SUPABASE_ANON_KEY": "pub",
+                         "SUPABASE_SECRET_KEY": "sb_secret"}, httpx.Client(transport=httpx.MockTransport(broadcast)))
+    monkeypatch.setattr(main, "live", hosted)
+    meena.post("/api/events", json={"kind": "message", "note": "hello"})
+    assert len(sent) == 1
+    r = sent[0]
+    assert str(r.url) == "https://abc.supabase.co/realtime/v1/api/broadcast"
+    assert r.headers["apikey"] == "sb_secret"
+    import json
+    msg = json.loads(r.content)["messages"][0]
+    assert msg == {"topic": hosted.channel("s01"), "event": "changed", "payload": {"what": "day"}, "private": False}
+    assert "hello" not in r.content.decode(), "only that something changed, never what"
+    assert neha.get("/api/live").json()["channel"] == hosted.channel("s01")
+    assert signed_in("joel").get("/api/live").json()["channel"] == hosted.channel("s02")
+
+    # Supabase being down never stops a change
+    monkeypatch.setattr(main, "live", Live(b"k", {"SUPABASE_URL": "https://abc.supabase.co", "SUPABASE_ANON_KEY": "pub"},
+                                           httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503)))))
+    assert meena.post("/api/events", json={"kind": "message", "note": "still saved"}).status_code == 200
+
+
+def test_pulse_says_what_changed(neha, meena):
+    p = neha.get("/api/pulse").json()
+    assert p["version"] == neha.get("/api/state").json()["version"] and p["account"] == "s01|manager|"
+    meena.post("/api/events", json={"kind": "message", "note": "hello"})
+    q = neha.get("/api/pulse").json()
+    assert q["version"] != p["version"] and q["unread"] == p["unread"] + 1
+    assert signed_in("meena").get("/api/pulse").json()["account"] == "s01|technician|meena"
+    from fastapi.testclient import TestClient
+    from app.main import app
+    assert TestClient(app).get("/api/pulse").status_code == 401

@@ -7,16 +7,18 @@ Every tool has a permission level that maps onto the app's role table:
 """
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ValidationError
 
 from ..auth import User
+from ..db import Database
 from ..lane import Lane, LaneError
 
 log = logging.getLogger("foresight.assistant")
@@ -42,22 +44,40 @@ class Conversation:
 
 
 class Conversations:
-    def __init__(self, max_messages: int = 30, ttl_s: float = 10 * 3600):
-        self.max_messages, self.ttl_s = max_messages, ttl_s
+    """With a database, conversations are kept there, so any copy of the server can carry one on."""
+
+    def __init__(self, max_messages: int = 30, ttl_s: float = 10 * 3600, db: Database | None = None):
+        self.max_messages, self.ttl_s, self.db = max_messages, ttl_s, db
         self._items: dict[str, Conversation] = {}
         self._lock = threading.Lock()
+
+    def _load(self, cid: str) -> Conversation | None:
+        if not self.db:
+            return self._items.get(cid)
+        r = self.db.one("SELECT data FROM conversations WHERE id = ?", (cid,))
+        return Conversation(**json.loads(r["data"])) if r else None
 
     def get(self, cid: str | None, user: User) -> Conversation:
         with self._lock:
             now = time.time()
-            for k in [k for k, c in self._items.items() if now - c.updated > self.ttl_s]:
-                del self._items[k]
-            c = self._items.get(cid or "")
-            if c is None or c.user_id != user.id or c.store_id != user.store_id:
+            if self.db:
+                self.db.run("DELETE FROM conversations WHERE updated < ?", (now - self.ttl_s,))
+            else:
+                for k in [k for k, c in self._items.items() if now - c.updated > self.ttl_s]:
+                    del self._items[k]
+            c = self._load(cid or "") if cid else None
+            if c is None or c.user_id != user.id or c.store_id != user.store_id or now - c.updated > self.ttl_s:
                 c = Conversation(uuid.uuid4().hex, user.id, user.store_id)
                 self._items[c.id] = c
             c.updated = now
             return c
+
+    def save(self, c: Conversation) -> None:
+        if not self.db:
+            return
+        self.db.run("INSERT INTO conversations (id, user_id, store_id, data, updated) VALUES (?, ?, ?, ?, ?)"
+                    " ON CONFLICT (id) DO UPDATE SET data = excluded.data, updated = excluded.updated",
+                    (c.id, c.user_id, c.store_id, json.dumps(asdict(c), default=str), c.updated))
 
     def trim(self, c: Conversation) -> None:
         if len(c.messages) <= self.max_messages:
@@ -95,10 +115,29 @@ Executor = Callable[[Lane, dict[str, Any]], str]
 
 
 class PendingActions:
-    def __init__(self) -> None:
+    """The Apply buttons the assistant has offered. With a database they are kept there, so the button works
+    whichever copy of the server receives the click, and only once even if two clicks arrive together."""
+
+    def __init__(self, db: Database | None = None) -> None:
+        self.db = db
         self._items: dict[str, PendingAction] = {}
         self._exec: dict[str, Executor] = {}
         self._lock = threading.Lock()
+
+    def _save(self, a: PendingAction) -> None:
+        if self.db:
+            self.db.run("INSERT INTO pending_actions (id, store_id, status, data, created) VALUES (?, ?, ?, ?, ?)"
+                        " ON CONFLICT (id) DO UPDATE SET status = excluded.status, data = excluded.data",
+                        (a.id, a.store_id, a.status, json.dumps(asdict(a), default=str), a.created))
+        else:
+            self._items[a.id] = a
+
+    def _claim(self, a: PendingAction) -> bool:
+        """Mark it as being applied, if nobody else has. True if this request got it."""
+        if not self.db:
+            return a.status == "pending"
+        return self.db.run("UPDATE pending_actions SET status = 'applying' WHERE id = ? AND status = 'pending'",
+                           (a.id,)) == 1
 
     def executor(self, kind: str):
         def deco(fn: Executor) -> Executor:
@@ -111,11 +150,17 @@ class PendingActions:
             raise ValueError(f"no executor for {kind}")
         a = PendingAction(uuid.uuid4().hex[:12], kind, params, summary, user.store_id, user.name)
         with self._lock:
-            self._items[a.id] = a
+            if self.db:
+                self.db.run("DELETE FROM pending_actions WHERE created < ?", (time.time() - 24 * 3600,))
+            self._save(a)
         return a
 
     def _get(self, aid: str, user: User) -> PendingAction:
-        a = self._items.get(aid)
+        if self.db:
+            r = self.db.one("SELECT data, status FROM pending_actions WHERE id = ?", (aid,))
+            a = PendingAction(**{**json.loads(r["data"]), "status": r["status"]}) if r else None
+        else:
+            a = self._items.get(aid)
         if a is None or a.store_id != user.store_id:
             raise ActionError("That suggestion no longer exists.", 404)
         return a
@@ -126,10 +171,13 @@ class PendingActions:
         with self._lock:
             a = self._get(aid, user)
             if a.status != "pending":
-                raise ActionError(f"This suggestion was already {a.status}.", 409)
+                raise ActionError(f"This suggestion was already {'being applied' if a.status == 'applying' else a.status}.", 409)
             if time.time() - a.created > ACTION_TTL_S:
                 a.status = "expired"
+                self._save(a)
                 raise ActionError("This suggestion is more than 15 minutes old. Ask again for a fresh one.", 409)
+            if not self._claim(a):
+                raise ActionError("This suggestion was already applied.", 409)
             try:
                 with lane.acting(user.name, user.id, user.tech_id, user.role):
                     a.detail = self._exec[a.kind](lane, a.params)
@@ -137,6 +185,11 @@ class PendingActions:
             except (LaneError, ToolError) as e:
                 a.status, a.detail = "failed", str(e)
                 raise ActionError(str(e), 409) from e
+            except BaseException as e:
+                a.status, a.detail = "failed", "Something went wrong while applying it."
+                raise e
+            finally:
+                self._save(a)
         return a
 
     def reject(self, aid: str, user: User) -> PendingAction:
@@ -145,6 +198,7 @@ class PendingActions:
             if a.status != "pending":
                 raise ActionError(f"This suggestion was already {a.status}.", 409)
             a.status = "rejected"
+            self._save(a)
         return a
 
 

@@ -253,3 +253,27 @@ def test_chat_and_apply_over_http(monkeypatch):
     out = c.post(f"/api/assistant/actions/{aid}/confirm").json()
     assert out["action"]["status"] == "applied" and out["state"]["log"][0]["by"] == "Neha Rao"
     assert c.post("/api/chat", json={"message": "x" * 2001}).status_code == 422
+
+
+def test_apply_and_conversations_work_across_server_copies(db):
+    """Hosted, each request can reach a different copy of the server: the Apply button and the conversation
+    are kept in the database, and two clicks on the same button apply it only once."""
+    day = Lane(db=db, store_id="s01", learned=stores._learned)
+    one = ai.create(AISettings(api_key="x"), FakeModel(call("propose_move", car="Creta", technician="Divya"),
+                                                       say("Press Apply to move it.")), db=db)
+    r = one.chat(NEHA, day, "BN", "move the creta to divya", None)
+    aid, cid = r["pending_actions"][0]["id"], r["conversation_id"]
+
+    two = ai.create(AISettings(api_key="x"), FakeModel(say("It's in Divya's bay now.")), db=db)
+    same_day = Lane(db=db, store_id="s01", learned=stores._learned)
+    done = two.actions.confirm(aid, NEHA, same_day)
+    assert done.status == "applied" and same_day.world.tech_of("ro-51004") == "divya"
+    with pytest.raises(ai.ActionError) as e:
+        one.actions.confirm(aid, NEHA, day)
+    assert e.value.status == 409, "the first copy can't apply it a second time"
+
+    follow_up = two.chat(NEHA, same_day, "BN", "and where is it now?", cid)
+    assert follow_up["conversation_id"] == cid
+    history = [m["content"] for m in two.conversations.get(cid, NEHA).messages if m["role"] == "user"]
+    assert history == ["move the creta to divya", "and where is it now?"]
+    assert two.conversations.get(cid, SANA).id != cid, "someone else can't pick up Neha's conversation"
