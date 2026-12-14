@@ -131,9 +131,8 @@ class PendingActions:
                 a.status = "expired"
                 raise ActionError("This suggestion is more than 15 minutes old. Ask again for a fresh one.", 409)
             try:
-                with lane.acting(user.name):
+                with lane.acting(user.name, user.id, user.tech_id, user.role):
                     a.detail = self._exec[a.kind](lane, a.params)
-                    lane.save()
                 a.status = "applied"
             except (LaneError, ToolError) as e:
                 a.status, a.detail = "failed", str(e)

@@ -17,3 +17,9 @@ frontend/dist/
 # runtime data (saved days, accounts, audit log); the sample data stays
 backend/data/*
 !backend/data/sample/
+
+# macOS folder files
+.DS_Store
+
+# Claude Code launch settings (this Mac only)
+.claude/

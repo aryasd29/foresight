@@ -87,3 +87,12 @@
 .snack-error { background: var(--late-bg); color: var(--late); }
 .snack-error > .icon { color: var(--late); }
 .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: spin 0.8s linear infinite; }
+.alert-card { pointer-events: auto; display: grid; grid-template-columns: auto 1fr auto; gap: var(--s3); align-items: start; width: min(460px, calc(100vw - 32px)); padding: 14px 10px 14px 14px; border-radius: var(--r-lg); background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow-pop); font-size: var(--text-sm); animation: dialog-in 0.25s cubic-bezier(0.25, 0.8, 0.3, 1); }
+.alert-card.needs { border-color: var(--watch-line); }
+.alert-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); }
+.alert-card.needs .alert-icon { background: var(--watch-bg); color: var(--watch); }
+.alert-body { display: grid; gap: 3px; min-width: 0; }
+.alert-body > span { color: var(--ink-2); }
+.alert-body .notice-actions, .alert-body .notice-done { padding: 6px 0 0; }
+.alert-tools { display: flex; align-items: center; gap: 4px; }
+.alert-tools .link-btn { font-size: var(--text-xs); white-space: nowrap; }

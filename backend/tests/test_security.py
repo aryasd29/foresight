@@ -116,7 +116,7 @@ def test_audit_trail_records_access(manager):
     rows = signed_in("vikram").get("/api/audit").json()
     assert any(r["action"] == "refused" and r["user"] == "Sana M" for r in rows)
     assert any(r["action"] == "signed in" for r in rows)
-    assert (DATA / "audit.log").exists()
+    assert (DATA / "foresight.db").exists()
 
 
 def test_changes_record_who_made_them(manager):

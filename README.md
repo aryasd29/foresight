@@ -39,12 +39,49 @@ Reproduce it with `cd backend && python -m scripts.demo_day`. It replays the fiv
 
 | Role | Signs in to | Can |
 |---|---|---|
-| **Service manager** | Today | Optimise the plan, apply fixes, move cars and undo those moves, move the workshop clock, report any problem, set up the day, approve the assistant's suggestions |
-| **Technician** | My day | See their bay and queue, report a late part, an arrived part or a job needing more time, but only for cars in their own bay |
-| **Admin** | Today, People | Everything a manager can, plus add people, change roles and read the audit trail |
+| **Service manager** | Today | Optimise the plan, apply fixes, move cars and undo those moves, move the workshop clock, report any problem, set up the day, approve the assistant's suggestions, answer technicians' reports, message a technician |
+| **Technician** | My day | See their bay and queue; start and finish cars; report a job needing more time, extra work that needs the customer's OK, another part needed, a late or arrived part, having to leave early, or anything else as a message. Only for cars in their own bay |
+| **Admin** | Today, People | Everything a manager can, plus invite people, make password reset links, change roles and read the audit trail |
 | **View only** | Today | See everything and run what-ifs; change nothing |
 
 Roles are enforced on the server for every request. The interface hides what a role can't do, but hiding a button is never the only protection. Each dealership store has its own day, so a manager at Whitefield never sees or changes Bengaluru North.
+
+### Notifications and live updates
+
+Every open screen stays current without reloading: the server keeps a live connection to each browser (server-sent events) and says when the day changes, so a change made on one phone shows on every other screen within a second or two. The bell at the top right lists what other people did that affects you. A pop-up shows each new one, and, if you allow it, your browser shows them too while Foresight is in another tab.
+
+| Who | Is told when |
+|---|---|
+| Service managers and admins | A technician reports anything: more time, another part (with a reminder to check it's ordered), a late or arrived part, starting or finishing a car, having to leave early, or a message. Also when a car becomes likely to be late and Foresight texts the customer |
+| A technician | Someone else changes their bay: a car moved in or out, a new walk-in, a different next car, a part arriving, their shift changing, a message from the manager, or the answer to their report |
+
+Some notifications ask the manager to act. **I found extra work** changes nothing until the manager asks the customer and presses **Customer said yes** (the time is added and the day re-planned) or **Customer said no**. Messages and part requests have **Mark as dealt with**. Either way the technician is told the answer. Nobody is notified about their own change, but a technician is told when Foresight re-plans their bay because of their report.
+
+Edge cases handled: two managers answering the same report (the second is told who already dealt with it); a report on a car that has just been moved to another bay (the technician is told whose bay it is in now); a screen that was out of date when someone acted (it reloads the day after the refusal); a dropped connection (the bell shows "Reconnecting…" and the browser reconnects by itself); a removed account or a password change elsewhere (the screen goes back to sign-in); a role change (the screen reloads with the new role); a technician removed from the roster (their account is unlinked rather than left pointing at nobody); a part found mid-job (the car waits on the lift, then needs about a quarter of its time to finish).
+
+### Where everything is kept
+
+Everything is kept in one SQLite database, `backend/data/foresight.db` (or `FORESIGHT_DATA_DIR`). SQLite is built into Python, so there is nothing extra to install or run. Back up that one file and you have everything.
+
+| Table | Holds |
+|---|---|
+| `stores` | Each workshop |
+| `users` | Accounts (emails are unique, whatever their case; passwords only as hashes) |
+| `links` | Invite and reset links (only as hashes), kept after use as a record |
+| `days` | Each workshop's current day: bays, cars, plan |
+| `activity` | Every update to every day, with who made it and the cars it touched |
+| `notices` | Every notification and how it was answered |
+| `audit` | Sign-ins, refused requests and account changes |
+
+Each change is saved in one transaction: the day, its new activity rows and its notifications are written together, or not at all. Loading a new day keeps the old day's activity and notifications in the database. Earlier versions kept JSON files in the data folder; on its first start Foresight copies them into the database once and leaves the files as they were.
+
+### Accounts
+
+- **New workshop:** anyone can create a workshop from the sign-in page and becomes its admin (turn this off with `FORESIGHT_SIGNUP=0`). It starts with the sample day; load your own in Setup.
+- **Inviting people:** in **People**, an admin makes a one-time invite link for a role (and, for a technician, their bay), optionally for one email address. The person opens it, chooses their name and password, and is signed in. Links expire after 7 days and can be cancelled.
+- **Forgotten passwords:** an admin makes a one-time reset link (24 hours). Using it signs that person out everywhere else.
+- **Change password:** from the account menu. Other devices are signed out; this one carries on.
+- **Safety:** passwords are hashed (PBKDF2), links are stored only as hashes, five wrong passwords pause sign-in for that email for 10 minutes, and sign-ins survive a server restart.
 
 ---
 
@@ -168,11 +205,14 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 cd backend && python -m pytest -q
 ```
 
-50 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). They check that:
+71 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). They check that:
 
 - learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
 - a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;
+- the database saves a day and opens it again, keeps every update from earlier days, saves each change all or nothing, and moves the old JSON files in once;
 - a full day of disruptions runs through the API, CSV uploads are validated, a saved day survives a restart, and cars moved by hand can be put back exactly where Foresight planned them;
+- technicians' reports reach managers and not themselves or another store, managers' changes reach the technician whose bay they touch, extra work waits for the customer's OK, a car can be started and finished, a part found mid-job keeps the car on the lift, and notifications survive a restart;
+- a new workshop is separate from the others, invite links work once (and only for their email), reset links and password changes sign out other sessions, and five wrong passwords pause sign-in;
 - every endpoint needs sign-in, passwords are hashed, tampered or foreign session tokens are refused, a viewer can't change anything, a technician can only report on their own bay, stores can't see each other, admins manage accounts, refusals are audited, and the optimiser preview changes nothing;
 - the assistant uses live data, keeps context across turns, never changes the plan during a what-if, handles unknown cars, bad arguments, runaway tool loops and rate limits, falls back honestly without a model, gives each role only its tools, and that **Apply** works only for a manager in the same store, only once, and refuses a suggestion that is no longer valid.
 
@@ -188,6 +228,7 @@ backend/
   app/engine/          history and learning, vectorised Monte Carlo, OR-Tools optimiser
   app/lane.py          one store's day: state, agents, events, explanations, baseline comparison
   app/auth.py          accounts, password hashing, signed sessions, roles and permissions
+  app/db.py            the SQLite database: tables, all-or-nothing saves, moving old JSON files in
   app/stores.py        one lane per store (multi-tenancy)
   app/audit.py         append-only audit trail
   app/assistant/       provider (Groq, Ollama, any OpenAI-compatible), tools, Apply cards, rules fallback
@@ -209,19 +250,28 @@ Interactive documentation is at http://localhost:8000/docs. The main routes:
 | Method | Path | Who | Does |
 |---|---|---|---|
 | POST | `/api/auth/login`, `/api/auth/logout`; GET `/api/auth/me` | anyone | Sign in and out |
+| POST | `/api/auth/signup`, `/api/auth/join`, `/api/auth/reset`; GET `/api/auth/link/{code}` | anyone | Create a workshop, join with an invite, set a password with a reset link |
+| POST | `/api/auth/password` | signed in | Change your own password |
+| GET | `/api/stream` | all roles | Live updates (server-sent events) |
+| GET | `/api/notifications`; POST `/api/notifications/read` | all roles | Your notifications, and marking them read |
+| POST | `/api/notifications/{id}/handle` | manager, admin | Answer a report: customer said yes or no, or dealt with |
 | GET | `/api/state` | all roles | Everything the screens show, for your store |
 | GET | `/api/replan/preview` | manager, admin, viewer | What the optimiser would change, without changing it |
 | POST | `/api/replan`, `/api/recommendations/{i}/apply`, `/api/moves`, `/api/plan/undo-moves` | manager, admin | Change the plan, or undo moves made by hand |
-| POST | `/api/events` | manager, admin; technician for own bay | Report a disruption |
+| POST | `/api/events` | manager, admin; technician for own bay | Report a disruption, start or finish a car, or send a message |
 | POST | `/api/whatif` | manager, admin, viewer | Simulate a technician leaving early |
 | POST | `/api/chat`; `/api/assistant/actions/{id}/confirm` or `/reject` | all roles; confirm needs manager or admin | The assistant, and acting on its proposals |
 | GET, POST, PATCH, DELETE | `/api/users` ; GET `/api/audit` | admin | Accounts and the audit trail |
+| GET, POST, DELETE | `/api/invites`; POST `/api/users/{id}/reset-link` | admin | Invite links and password reset links |
 
 ## Limits and next steps
 
 - **The data is synthetic.** Pointing the learner at a real DMS export with the same columns is the step to production; inside Tekion ARC the inputs would arrive as live events instead of CSVs.
-- **Storage is files.** Each store's day is a JSON file and accounts are a JSON file, which is fine for a prototype. A production version would use a database.
+- **SQLite, not a database server.** One file is right for one server process. Many workshops on many servers would move the same tables to PostgreSQL.
 - **One bay per technician.** Shared lifts and jobs split between technicians would need shared-resource constraints.
+- **Notifications stay inside Foresight.** They reach anyone with Foresight open (and the browser's own alerts), not email or SMS. Invite and reset links are copied and sent by the admin, because the prototype has no email service.
+- **The workshop clock is simulated.** Technicians' Start and Finished buttons move cars on, but the clock itself still moves with **+15 min** and **+1 hr**; following the real time of day is the next step.
+- **One server process.** Live updates and the day are held in the server's memory, so it runs as one process; several would need a shared store such as Redis.
 - **Customer messages are simulated.** They appear in the activity log; sending real SMS needs a messaging provider.
 - **The assistant is only as good as its model.** gpt-oss-120b on Groq handles the tools well; small local models answer more slowly and occasionally pick the wrong tool, which the tool validation catches.
 - **Font licence.** The FORESIGHT wordmark uses the free demo of Molgan, which is for personal use only; see `frontend/public/fonts/README.txt`. Everything else uses open-licence fonts.

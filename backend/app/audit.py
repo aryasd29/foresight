@@ -1,37 +1,25 @@
 """Security audit trail: sign-ins, refused requests, account changes and AI-proposed actions.
 
-Lane decisions are logged on the lane itself (with who made them). This file
-records the access side, one JSON line per entry, append-only.
+Lane decisions are logged on the lane itself (with who made them). This table records the access side,
+one row per entry, and is only ever added to.
 """
 from __future__ import annotations
 
-import json
-import threading
 import time
-from pathlib import Path
+
+from .db import Database
 
 
 class AuditTrail:
-    def __init__(self, path: Path):
-        self.path = path
-        self._lock = threading.Lock()
+    def __init__(self, db: Database):
+        self.db = db
 
     def record(self, store_id: str | None, user: str | None, action: str, detail: str = "") -> None:
-        line = json.dumps({"at": round(time.time(), 3), "store": store_id, "user": user, "action": action, "detail": detail[:500]})
-        with self._lock, self.path.open("a", encoding="utf-8") as f:
-            f.write(line + "\n")
+        self.db.run("INSERT INTO audit (at, store_id, user, action, detail) VALUES (?, ?, ?, ?, ?)",
+                    (round(time.time(), 3), store_id, user, action, detail[:500]))
 
     def recent(self, store_id: str, limit: int = 100) -> list[dict]:
-        if not self.path.exists():
-            return []
-        rows = []
-        for line in self.path.read_text(encoding="utf-8").splitlines()[::-1]:
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue
-            if r.get("store") == store_id:
-                rows.append(r)
-                if len(rows) >= limit:
-                    break
-        return rows
+        rows = self.db.all("SELECT at, store_id, user, action, detail FROM audit WHERE store_id = ?"
+                           " ORDER BY id DESC LIMIT ?", (store_id, limit))
+        return [{"at": r["at"], "store": r["store_id"], "user": r["user"], "action": r["action"],
+                 "detail": r["detail"]} for r in rows]

@@ -12,3 +12,5 @@ backend/data/state*.json
 backend/data/users.json
 backend/data/audit.log
 backend/data/stores.json
+backend/data/foresight.db*
+backend/data/secret.key

@@ -1,4 +1,4 @@
-import type { AuditRow, ChatReply, Compare, DemoAccount, Explanation, Health, LaneState, Learned, Me, PlanPreview, PendingAction, Session } from '../types'
+import type { AuditRow, ChatReply, Compare, DemoAccount, Explanation, Health, Invite, LaneState, Learned, LinkInfo, Me, Notices, PlanPreview, PendingAction, Session } from '../types'
 
 /** Called when the server says the session has ended, so the app can show the sign-in page. */
 let onSignedOut: (() => void) | null = null
@@ -37,6 +37,21 @@ export const api = {
   demoAccounts: () => call<DemoAccount[]>('/auth/demo-accounts'),
   demoLogin: (id: string) => call<Session>(`/auth/demo/${id}`, json('POST')),
   logout: () => call<{ ok: boolean }>('/auth/logout', json('POST')),
+  signup: (b: { name: string; email: string; password: string; workshop: string }) => call<Session>('/auth/signup', json('POST', b)),
+  linkInfo: (code: string) => call<LinkInfo>(`/auth/link/${encodeURIComponent(code)}`),
+  join: (b: { code: string; name: string; email: string; password: string }) => call<Session>('/auth/join', json('POST', b)),
+  resetPassword: (code: string, password: string) => call<Session>('/auth/reset', json('POST', { code, password })),
+  changePassword: (current: string, next: string) => call<Session>('/auth/password', json('POST', { current, new: next })),
+
+  notifications: () => call<Notices>('/notifications'),
+  readNotifications: (ids?: number[]) => call<Notices>('/notifications/read', json('POST', { ids: ids ?? null })),
+  handleNotification: (id: number, resolution: 'approved' | 'declined' | 'done') =>
+    call<{ state: LaneState; notifications: Notices }>(`/notifications/${id}/handle`, json('POST', { resolution })),
+
+  invites: () => call<Invite[]>('/invites'),
+  makeInvite: (b: { role: string; tech_id?: string | null; email?: string | null }) => call<Invite>('/invites', json('POST', b)),
+  cancelInvite: (id: string) => call<{ ok: boolean }>(`/invites/${id}`, { method: 'DELETE' }),
+  resetLink: (uid: string) => call<{ path: string; expires: number; name: string }>(`/users/${uid}/reset-link`, json('POST')),
 
   users: () => call<Me[]>('/users'),
   addUser: (u: Record<string, unknown>) => call<Me>('/users', json('POST', u)),

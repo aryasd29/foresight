@@ -101,14 +101,54 @@ class TechnicianUpdate(BaseModel):
     shift_end: Optional[float] = None
 
 
+# reports that change nothing in the plan by themselves: they are not counted as disruptions
+NOTE_KINDS = ("extra_work", "message")
+
+
 class EventIn(BaseModel):
-    kind: Literal["part_delay", "part_arrived", "cancellation", "no_show", "walk_in", "tech_leaves", "job_overrun"]
+    kind: Literal["part_delay", "part_arrived", "cancellation", "no_show", "walk_in", "tech_leaves", "job_overrun",
+                  "part_needed", "extra_work", "job_start", "job_done", "message"]
     job_id: Optional[str] = None
     tech_id: Optional[str] = None
     new_eta: Optional[float] = None
     at: Optional[float] = None
     extra_hours: Optional[float] = None
     walk_in: Optional[NewJob] = None
+    # part_needed: the part and who supplies it (new_eta is when it is due)
+    part_name: Optional[str] = Field(None, max_length=80)
+    part_vendor: Optional[str] = Field(None, max_length=80)
+    # extra_work and message: what the technician found or wants to say
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class Notice(BaseModel):
+    """A notification for the people who need to know about a change someone else made."""
+
+    id: int
+    at: float                      # real time (seconds since 1970), for "5 min ago"
+    clock: float                   # workshop time
+    to: str                        # "managers" (managers and admins) or "tech:<technician id>"
+    kind: str
+    title: str
+    text: str
+    job_ids: list[str] = Field(default_factory=list)
+    by: Optional[str] = None       # name of the person whose action caused it
+    by_id: Optional[str] = None    # their account id: never shown to the person who caused it
+    by_tech: Optional[str] = None  # their technician id, so an answer can go back to them
+    action: Optional[Literal["approve_extra", "acknowledge"]] = None
+    data: dict = Field(default_factory=dict)
+    handled_by: Optional[str] = None
+    handled_at: Optional[float] = None
+    resolution: Optional[str] = None
+    read_by: list[str] = Field(default_factory=list)
+
+
+class HandleIn(BaseModel):
+    resolution: Literal["approved", "declined", "done"]
+
+
+class ReadIn(BaseModel):
+    ids: Optional[list[int]] = None  # None marks everything read
 
 
 class ClockIn(BaseModel):
@@ -146,6 +186,36 @@ class NewUser(BaseModel):
     role: Literal["admin", "manager", "technician", "viewer"]
     tech_id: Optional[str] = None
     password: str = Field(..., min_length=8, max_length=200)
+
+
+class SignupIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    email: str = Field(..., min_length=3, max_length=200)
+    password: str = Field(..., min_length=8, max_length=200)
+    workshop: str = Field(..., min_length=2, max_length=60)
+
+
+class InviteIn(BaseModel):
+    role: Literal["admin", "manager", "technician", "viewer"]
+    tech_id: Optional[str] = None
+    email: Optional[str] = Field(None, max_length=200)
+
+
+class JoinIn(BaseModel):
+    code: str = Field(..., max_length=100)
+    name: str = Field(..., min_length=1, max_length=80)
+    email: str = Field(..., min_length=3, max_length=200)
+    password: str = Field(..., min_length=8, max_length=200)
+
+
+class ResetIn(BaseModel):
+    code: str = Field(..., max_length=100)
+    password: str = Field(..., min_length=8, max_length=200)
+
+
+class PasswordIn(BaseModel):
+    current: str = Field(..., max_length=200)
+    new: str = Field(..., min_length=8, max_length=200)
 
 
 class UserUpdate(BaseModel):

@@ -8,18 +8,31 @@ which lane they see (see stores.py).
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import os
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .csvio import CsvError, bookings_template, read_bookings, read_technicians
 
 logging.basicConfig(level=os.environ.get("FORESIGHT_LOG_LEVEL", "INFO").upper(),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+
+class _DroppedConnection(logging.Filter):
+    """On Windows, a browser closing its live-updates connection (a reload, a closed tab) is logged as an
+    asyncio error. Nothing is wrong, so it is left out of the log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not (record.exc_info and isinstance(record.exc_info[1], ConnectionResetError))
+
+
+logging.getLogger("asyncio").addFilter(_DroppedConnection())
 
 
 def _load_env() -> None:
@@ -36,21 +49,28 @@ _load_env()
 
 from . import assistant as ai  # noqa: E402
 from .audit import AuditTrail  # noqa: E402
-from .auth import COOKIE, ROLE_LABEL, SESSION_HOURS, User, from_env, hash_password, verify_password  # noqa: E402
+from .auth import (COOKIE, ROLE_LABEL, SESSION_HOURS, User, from_env, hash_password, password_problem,  # noqa: E402
+                   valid_email, verify_password)
 from .lane import Lane, LaneError  # noqa: E402
-from .models import (ChatIn, ClockIn, EventIn, LoginIn, MoveIn, NewJob, NewTechnician, NewUser,  # noqa: E402
-                     SettingsIn, TechnicianUpdate, UserUpdate, WhatIfIn)
+from .models import (ChatIn, ClockIn, EventIn, HandleIn, InviteIn, JoinIn, LoginIn, MoveIn, NewJob,  # noqa: E402
+                     NewTechnician, NewUser, PasswordIn, ReadIn, ResetIn, SettingsIn, SignupIn, TechnicianUpdate,
+                     UserUpdate, WhatIfIn)
+from .db import Database, import_files  # noqa: E402
 from .stores import Stores  # noqa: E402
 
 DATA = Path(os.environ.get("FORESIGHT_DATA_DIR", Path(__file__).resolve().parents[1] / "data"))
 DATA.mkdir(parents=True, exist_ok=True)
 
-stores = Stores(DATA)
-auth = from_env(DATA)
-audit = AuditTrail(DATA / "audit.log")
+db = Database(DATA / "foresight.db")
+import_files(db, DATA)  # once: what earlier versions kept in JSON files
+stores = Stores(db)
+auth = from_env(db)
+audit = AuditTrail(db)
 assistant = ai.create()
 SECURE_COOKIE = os.environ.get("FORESIGHT_COOKIE_SECURE", "0").lower() in ("1", "true", "yes")
-TECH_EVENTS = {"job_overrun", "part_delay", "part_arrived"}
+# what a technician may report, always about the cars in their own bay (or themselves, for leaving early)
+TECH_EVENTS = {"job_overrun", "part_delay", "part_arrived", "part_needed", "extra_work", "job_start", "job_done",
+               "message", "tech_leaves"}
 
 app = FastAPI(title="Foresight", description="Predictive dispatch for dealership service lanes")
 
@@ -68,12 +88,16 @@ def lane_of(user: User) -> Lane:
     return stores.lane(user.store_id)
 
 
+def acting(lane: Lane, user: User):
+    """Every change goes through here: it records who made it, tells the people it affects and saves the day."""
+    return lane.acting(user.name, user.id, user.tech_id, user.role)
+
+
 def _run(user: User, fn, *args):
     lane = lane_of(user)
     try:
-        with lane.acting(user.name):
+        with acting(lane, user):
             fn(*args)
-            lane.save()
     except (LaneError, CsvError) as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return lane.state()
@@ -88,7 +112,7 @@ setup = auth.require("setup")
 @app.get("/api/health")
 def health():
     return {"ok": True, "llm": assistant.available, "provider": assistant.provider.name, "model": assistant.provider.model,
-            "demo_login": auth.demo_login}
+            "demo_login": auth.demo_login, "signup": auth.signup}
 
 
 def _session(response: Response, user: User, how: str) -> dict:
@@ -100,11 +124,121 @@ def _session(response: Response, user: User, how: str) -> dict:
 
 @app.post("/api/auth/login")
 def login(body: LoginIn, response: Response):
+    key = body.email.strip().lower()
+    wait = auth.throttle.wait_s(key)
+    if wait:
+        raise HTTPException(status_code=429, detail=f"Too many wrong passwords. Try again in {max(1, round(wait / 60))} "
+                                                    "minutes, or ask your admin for a reset link.")
     user = auth.users.by_email(body.email)
     if user is None or not verify_password(body.password, user.password_hash):
-        audit.record(None, body.email[:80], "failed sign-in")
+        auth.throttle.fail(key)
+        audit.record(user.store_id if user else None, body.email[:80], "failed sign-in")
         raise HTTPException(status_code=401, detail="That email and password don't match an account.")
+    auth.throttle.clear(key)
     return _session(response, user, "password")
+
+
+def _new_id(email: str) -> str:
+    uid = "".join(c for c in email.split("@")[0].lower() if c.isalnum())[:20] or "user"
+    base, k = uid, 2
+    while auth.users.get(uid):
+        uid, k = f"{base}{k}", k + 1
+    return uid
+
+
+def _check_new_account(email: str, password: str) -> None:
+    if not valid_email(email):
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    if auth.users.by_email(email):
+        raise HTTPException(status_code=400, detail="Someone with that email already has an account. Sign in instead.")
+    if problem := password_problem(password):
+        raise HTTPException(status_code=400, detail=problem)
+
+
+@app.post("/api/auth/signup")
+def signup(body: SignupIn, response: Response):
+    """Create a new workshop and its first admin account."""
+    if not auth.signup:
+        raise HTTPException(status_code=403, detail="New workshops can't sign up on this server. Ask your admin for an invite.")
+    _check_new_account(body.email, body.password)
+    if not body.name.strip() or not body.workshop.strip():
+        raise HTTPException(status_code=400, detail="Give your name and your workshop's name.")
+    if stores.exists(body.workshop):
+        raise HTTPException(status_code=400, detail="A workshop with that name already exists. Ask its admin for an invite.")
+    sid = stores.create(body.workshop)
+    user = auth.users.add(User(id=_new_id(body.email), name=body.name.strip(), email=body.email.strip().lower(),
+                               role="admin", store_id=sid, password_hash=hash_password(body.password)))
+    audit.record(sid, user.name, "created workshop", body.workshop.strip())
+    return _session(response, user, "new workshop")
+
+
+def _link_or_404(code: str, kind: str):
+    link = auth.links.find(code)
+    if link is None or link.kind != kind:
+        what = "invite" if kind == "invite" else "reset link"
+        raise HTTPException(status_code=404, detail=f"This {what} has expired or has already been used. Ask your admin for a new one.")
+    return link
+
+
+@app.get("/api/auth/link/{code}")
+def link_info(code: str):
+    """What a link is for, so the page can say who you are joining or whose password you are setting."""
+    link = auth.links.find(code)
+    if link is None:
+        raise HTTPException(status_code=404, detail="This link has expired or has already been used. Ask your admin for a new one.")
+    out = {"kind": link.kind, "store": stores.name(link.store_id), "role": link.role,
+           "role_label": ROLE_LABEL.get(link.role or "", None), "email": link.email}
+    if link.tech_id:
+        lane = stores.lane(link.store_id)
+        t = lane.world.techs.get(link.tech_id)
+        out["bay"] = f"{t.name}, {t.bay}" if t else None
+    if link.kind == "reset" and (u := auth.users.get(link.uid or "")):
+        out.update(name=u.name, email=u.email)
+    return out
+
+
+@app.post("/api/auth/join")
+def join(body: JoinIn, response: Response):
+    link = _link_or_404(body.code, "invite")
+    if link.email and link.email.lower() != body.email.strip().lower():
+        raise HTTPException(status_code=400, detail=f"This invite is for {link.email}. Use that email, or ask for a new invite.")
+    _check_new_account(body.email, body.password)
+    user = auth.users.add(User(id=_new_id(body.email), name=body.name.strip(), email=body.email.strip().lower(),
+                               role=link.role or "viewer", store_id=link.store_id,
+                               tech_id=link.tech_id if link.role == "technician" else None,
+                               password_hash=hash_password(body.password)))
+    auth.links.use(link.id)
+    audit.record(link.store_id, user.name, "joined with invite", f"{user.email} as {ROLE_LABEL[user.role]}")
+    return _session(response, user, "invite")
+
+
+@app.post("/api/auth/reset")
+def reset_password(body: ResetIn, response: Response):
+    link = _link_or_404(body.code, "reset")
+    user = auth.users.get(link.uid or "")
+    if user is None:
+        raise HTTPException(status_code=404, detail="That account no longer exists.")
+    if problem := password_problem(body.password):
+        raise HTTPException(status_code=400, detail=problem)
+    user = auth.users.update(user.id, password_hash=hash_password(body.password))
+    auth.links.use(link.id)
+    auth.throttle.clear(user.email.lower())
+    audit.record(user.store_id, user.name, "reset password", "with a reset link")
+    return _session(response, user, "reset link")
+
+
+@app.post("/api/auth/password")
+def change_password(body: PasswordIn, response: Response, user: User = Depends(auth.current_user)):
+    if not verify_password(body.current, user.password_hash):
+        raise HTTPException(status_code=400, detail="Your current password isn't right.")
+    if problem := password_problem(body.new):
+        raise HTTPException(status_code=400, detail=problem)
+    if body.new == body.current:
+        raise HTTPException(status_code=400, detail="Choose a password different from the current one.")
+    user = auth.users.update(user.id, password_hash=hash_password(body.new))
+    audit.record(user.store_id, user.name, "changed password")
+    # the old password's sessions (other devices) stop working; this one carries on with a fresh cookie
+    return _session(response, user, "after password change")
 
 
 @app.get("/api/auth/demo-accounts")
@@ -182,21 +316,97 @@ def clock(body: ClockIn, user: User = Depends(plan)):
 def event(body: EventIn, user: User = Depends(auth.current_user)):
     lane = lane_of(user)
     if not user.can("plan"):
-        # technicians may report problems on cars in their own bay
-        if not (user.can("report_own") and body.kind in TECH_EVENTS and user.tech_id and body.job_id
-                and lane.world.tech_of(body.job_id) == user.tech_id):
-            raise HTTPException(status_code=403, detail="You can only report problems on cars in your own bay.")
+        _check_own_report(lane, user, body)
     return _run(user, lane.event, body)
+
+
+def _check_own_report(lane: Lane, user: User, body: EventIn) -> None:
+    """Technicians may report on the cars in their own bay, and that they themselves have to leave early."""
+    if not user.can("report_own") or body.kind not in TECH_EVENTS:
+        raise HTTPException(status_code=403, detail="Your role can't report that.")
+    if not user.tech_id or user.tech_id not in lane.world.techs:
+        raise HTTPException(status_code=403, detail="Your account isn't linked to a bay on today's roster. Ask your admin.")
+    if body.kind == "tech_leaves":
+        if body.tech_id != user.tech_id:
+            raise HTTPException(status_code=403, detail="You can only report that you yourself have to leave.")
+        return
+    if body.kind == "message" and not body.job_id:
+        return
+    if body.kind == "message":
+        body.tech_id = None  # a technician's message always goes to the managers
+    owner = lane.world.tech_of(body.job_id) if body.job_id else None
+    if owner != user.tech_id:
+        job = lane.world.jobs.get(body.job_id or "")
+        if job is not None and owner in lane.world.techs:
+            t = lane.world.techs[owner]
+            raise HTTPException(status_code=403, detail=f"The {job.car} is in {t.name}'s bay ({t.bay}), not yours, so "
+                                                        f"{t.name} or the service manager reports on it.")
+        raise HTTPException(status_code=403, detail="You can only report problems on cars in your own bay.")
+
+
+# ------------------------------------------------------------------ notifications and live updates
+def _who(user: User) -> tuple[str, bool, str | None]:
+    return user.id, user.can("plan"), user.tech_id
+
+
+@app.get("/api/notifications")
+def notifications(user: User = Depends(view)):
+    return lane_of(user).notices_for(*_who(user))
+
+
+@app.post("/api/notifications/read")
+def read_notifications(body: ReadIn, user: User = Depends(view)):
+    lane = lane_of(user)
+    lane.mark_read(*_who(user), body.ids)
+    return lane.notices_for(*_who(user))
+
+
+@app.post("/api/notifications/{nid}/handle")
+def handle_notification(nid: int, body: HandleIn, user: User = Depends(plan)):
+    state = _run(user, lane_of(user).handle_notice, nid, body.resolution)
+    return {"state": state, "notifications": lane_of(user).notices_for(*_who(user))}
+
+
+@app.get("/api/stream")
+async def stream(request: Request, user: User = Depends(view)):
+    """Server-sent events: a message whenever the store's day changes or this person's unread count changes,
+    so every open screen stays current without reloading. The browser reconnects by itself if it drops."""
+    lane = lane_of(user)
+    token = request.cookies.get(COOKIE)
+    shape = (user.role, user.tech_id, user.store_id)
+
+    async def events():
+        yield "retry: 3000\n\n"
+        last, idle = None, 0
+        while not await request.is_disconnected():
+            now = auth.users.get(user.id)
+            if now is None or auth.session_user(token) is None:
+                yield "event: signout\ndata: {}\n\n"
+                return
+            if (now.role, now.tech_id, now.store_id) != shape:
+                yield "event: account\ndata: {}\n\n"
+                return
+            cur = (lane.version, lane.unread_count(*_who(now)))
+            if cur != last:
+                last, idle = cur, 0
+                yield f"data: {json.dumps({'version': cur[0], 'unread': cur[1]})}\n\n"
+            else:
+                idle += 1
+                if idle % 15 == 0:
+                    yield ": still here\n\n"  # keeps proxies from closing a quiet connection
+            await asyncio.sleep(1)
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.post("/api/settings")
 def settings(body: SettingsIn, user: User = Depends(plan)):
     lane = lane_of(user)
     if body.autopilot is not None:
-        with lane.acting(user.name):
+        with acting(lane, user):
             lane.set_autopilot(body.autopilot)
             lane._log("Manager", f"Turned automatic fixes {'on' if body.autopilot else 'off'}.")
-            lane.save()
     return lane.state()
 
 
@@ -222,7 +432,13 @@ def add_technician(body: NewTechnician, user: User = Depends(setup)):
 
 @app.delete("/api/technicians/{tech_id}")
 def remove_technician(tech_id: str, user: User = Depends(setup)):
-    return _run(user, lane_of(user).remove_technician, tech_id)
+    state = _run(user, lane_of(user).remove_technician, tech_id)
+    # accounts linked to that bay stay, but no longer point at a technician who isn't there
+    for u in auth.users.all(user.store_id):
+        if u.tech_id == tech_id:
+            auth.users.update(u.id, tech_id=None)
+            audit.record(user.store_id, user.name, "unlinked account", f"{u.email}: their technician was removed")
+    return state
 
 
 @app.post("/api/day/sample")
@@ -243,9 +459,8 @@ async def upload_day(bookings: UploadFile = File(...), technicians: UploadFile |
         techs = (read_technicians((await technicians.read()).decode("utf-8-sig")) if technicians
                  else list(lane.world.techs.values()))
         jobs, assigned = read_bookings((await bookings.read()).decode("utf-8-sig"), {t.id for t in techs})
-        with lane.acting(user.name):
+        with acting(lane, user):
             lane.load(techs, jobs, assigned, label=f"uploaded day ({bookings.filename})")
-            lane.save()
     except (LaneError, CsvError, UnicodeDecodeError) as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return lane.state()
@@ -328,12 +543,9 @@ def add_user(body: NewUser, user: User = Depends(admin)):
     lane = lane_of(user)
     if body.role == "technician" and (not body.tech_id or body.tech_id not in lane.world.techs):
         raise HTTPException(status_code=400, detail="Pick which technician this account belongs to.")
-    uid = "".join(c for c in body.email.split("@")[0].lower() if c.isalnum())[:20] or "user"
-    base, k = uid, 2
-    while auth.users.get(uid):
-        uid, k = f"{base}{k}", k + 1
+    _check_new_account(body.email, body.password)
     try:
-        new = auth.users.add(User(id=uid, name=body.name.strip(), email=body.email.strip().lower(), role=body.role,
+        new = auth.users.add(User(id=_new_id(body.email), name=body.name.strip(), email=body.email.strip().lower(), role=body.role,
                                   store_id=user.store_id, tech_id=body.tech_id if body.role == "technician" else None,
                                   password_hash=hash_password(body.password)))
     except ValueError as e:
@@ -365,6 +577,53 @@ def delete_user(uid: str, user: User = Depends(admin)):
     auth.users.remove(uid)
     audit.record(user.store_id, user.name, "removed account", target.email)
     return {"ok": True}
+
+
+def _invite_out(x, code: str | None = None) -> dict:
+    out = {"id": x.id, "role": x.role, "role_label": ROLE_LABEL.get(x.role or "", ""), "tech_id": x.tech_id,
+           "email": x.email, "created_by": x.created_by, "expires": x.expires}
+    if code:
+        out["path"] = f"/join/{code}"
+    return out
+
+
+@app.get("/api/invites")
+def list_invites(user: User = Depends(admin)):
+    return [_invite_out(x) for x in auth.links.pending(user.store_id)]
+
+
+@app.post("/api/invites")
+def make_invite(body: InviteIn, user: User = Depends(admin)):
+    lane = lane_of(user)
+    if body.role == "technician" and (not body.tech_id or body.tech_id not in lane.world.techs):
+        raise HTTPException(status_code=400, detail="Pick which technician's bay this person works in.")
+    email = (body.email or "").strip().lower() or None
+    if email and not valid_email(email):
+        raise HTTPException(status_code=400, detail="Enter a valid email address, or leave it empty.")
+    if email and auth.users.by_email(email):
+        raise HTTPException(status_code=400, detail="Someone with that email already has an account.")
+    link, code = auth.links.make("invite", user.store_id, user.name, role=body.role, email=email,
+                                 tech_id=body.tech_id if body.role == "technician" else None)
+    audit.record(user.store_id, user.name, "made invite", f"{ROLE_LABEL[body.role]}" + (f" for {email}" if email else ""))
+    return _invite_out(link, code)
+
+
+@app.delete("/api/invites/{link_id}")
+def cancel_invite(link_id: str, user: User = Depends(admin)):
+    if not auth.links.remove(link_id, user.store_id):
+        raise HTTPException(status_code=404, detail="No such invite.")
+    audit.record(user.store_id, user.name, "cancelled invite")
+    return {"ok": True}
+
+
+@app.post("/api/users/{uid}/reset-link")
+def make_reset_link(uid: str, user: User = Depends(admin)):
+    target = auth.users.get(uid)
+    if target is None or target.store_id != user.store_id:
+        raise HTTPException(status_code=404, detail="No such account in your store.")
+    link, code = auth.links.make("reset", user.store_id, user.name, uid=uid)
+    audit.record(user.store_id, user.name, "made reset link", target.email)
+    return {"path": f"/reset/{code}", "expires": link.expires, "name": target.name}
 
 
 @app.get("/api/audit")

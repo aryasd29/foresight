@@ -6,7 +6,7 @@ import { Icon } from '../ui/Icon'
 /** The signed-in person: who and where they are, day or night mode, and sign out. */
 export function AccountMenu() {
   const { session, signOut } = useAuth()
-  const { theme, toggleTheme } = useLoadedLane()
+  const { theme, toggleTheme, open } = useLoadedLane()
   const [shown, setShown] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -29,6 +29,7 @@ export function AccountMenu() {
         <div className="menu" role="menu">
           <div className="menu-who"><b>{me.name}</b><span>{me.role_label} · {session!.store.name}</span><span>{me.email}</span></div>
           <button role="menuitem" onClick={pick(toggleTheme)}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />{theme === 'dark' ? 'Day mode' : 'Night mode'}</button>
+          <button role="menuitem" onClick={pick(() => open({ kind: 'password' }))}><Icon name="key" size={16} />Change password</button>
           <button role="menuitem" onClick={pick(() => signOut())}><Icon name="logout" size={16} />Sign out</button>
         </div>
       )}

@@ -44,7 +44,7 @@ def tool_result(messages):
 
 @pytest.fixture()
 def lane():
-    return Lane(state_path=None, learned=stores._learned)
+    return Lane(learned=stores._learned)
 
 
 def bot(*steps):

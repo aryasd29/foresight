@@ -14,19 +14,26 @@ re-planned). Comparing the two shows what Foresight is worth on this day.
 from __future__ import annotations
 
 import json
+import logging
 import threading
+import time
 from pathlib import Path
 
 from .csvio import read_bookings, read_technicians, slug
+from .db import Database
 from .engine.history import SISTER_STORE, learn
 from .engine.optimise import Action, apply, full_replan, local_search, recommend
 from .engine.simulate import World, forecast, objective, simulate_bay
-from .models import JOB_TYPES, EventIn, Job, LogEntry, NewJob, NewTechnician, Part, Technician, TechnicianUpdate
+from .models import (JOB_TYPES, NOTE_KINDS, EventIn, Job, LogEntry, NewJob, NewTechnician, Notice, Part, Technician,
+                     TechnicianUpdate)
 from .timeutil import ceil_quarter, fmt
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "sample"
+log = logging.getLogger("foresight.lane")
 RISK_NOTIFY = 0.4
 RISK_WATCH = 0.25
+MAX_NOTICES = 300
+MANAGERS = "managers"
 
 
 class LaneError(ValueError):
@@ -38,38 +45,56 @@ def type_noun(t: str) -> str:
 
 
 class Lane:
-    def __init__(self, history_dir: Path = DATA_DIR / "history", state_path: Path | None = None,
-                 start: str = "sample", learned=None):
+    def __init__(self, history_dir: Path = DATA_DIR / "history", db: Database | None = None,
+                 store_id: str | None = None, start: str = "sample", learned=None):
+        """With `db` and `store_id` the day is kept in the database; without them it lives only in memory."""
         self.lock = threading.RLock()
         self.learned = learned or learn(history_dir)
         self.autopilot = True
-        self.state_path = state_path
-        # name of the signed-in person whose request is being handled; stamped on log entries
+        self.db, self.store_id = (db, store_id) if db is not None and store_id else (None, None)
+        # which day this is for the workshop (it goes up each time a new day is loaded), and what of it is
+        # already in the database: how many log entries, and each notification as last saved
+        self.day_no = 0
+        self._logged = 0
+        self._notices_saved: dict[int, str] = {}
+        # the signed-in person whose request is being handled: stamped on log entries and notifications
         self.actor: str | None = None
+        self.actor_id: str | None = None
+        self.actor_tech: str | None = None
+        self.actor_role: str | None = None
+        # notifications for the people a change affects, and a number that changes with every change,
+        # so open screens know to fetch the new state
+        self.notices: list[Notice] = []
+        self.notice_seq = 0
+        self.version = int(time.time() * 1000)
+        self._told: set[tuple[str, str]] = set()
+        self._reloaded = False
         # The plan as Foresight last set it, and the cars a person has moved by hand since,
         # so those moves can be undone.
         self.foresight_plan: dict[str, list[str]] = {}
         self.hand_moves: list[str] = []
-        if state_path and state_path.exists():
-            try:
-                self.restore(json.loads(state_path.read_text()))
-                return
-            except Exception:  # noqa: BLE001 - a damaged save file must never stop the app
-                pass
+        if self.db and self._open_saved_day():
+            return
         if start == "empty":
             self.load_empty()
         else:
             self.load_sample()
+        self.save()
 
     # ------------------------------------------------------------------ saving
-    def snapshot(self) -> dict:
+    def snapshot(self, with_rows: bool = True) -> dict:
+        """The whole day as one document. `with_rows=False` leaves out the log and the notifications,
+        which the database keeps as rows of their own."""
         def dump(w: World) -> dict:
             return {"clock": w.clock, "techs": [t.model_dump() for t in w.techs.values()],
                     "jobs": [j.model_dump() for j in w.jobs.values()], "plan": w.plan}
-        return {"version": 1, "autopilot": self.autopilot, "world": dump(self.world), "baseline": dump(self.baseline),
-                "log": [e.model_dump() for e in self.log], "decisions": self.decisions,
-                "notified": sorted(self.notified), "events": self.events,
-                "foresight_plan": self.foresight_plan, "hand_moves": self.hand_moves}
+        d = {"version": 1, "autopilot": self.autopilot, "world": dump(self.world), "baseline": dump(self.baseline),
+             "decisions": self.decisions, "notified": sorted(self.notified), "events": self.events,
+             "foresight_plan": self.foresight_plan, "hand_moves": self.hand_moves, "notice_seq": self.notice_seq}
+        if with_rows:
+            d["log"] = [e.model_dump() for e in self.log]
+            d["notices"] = [n.model_dump() for n in self.notices]
+        return d
 
     def restore(self, d: dict) -> None:
         def load(x: dict) -> World:
@@ -86,17 +111,64 @@ class Lane:
             self.last_changes = []
             self.foresight_plan = {t: list(q) for t, q in (d.get("foresight_plan") or self.world.plan).items()}
             self.hand_moves = list(d.get("hand_moves", []))
+            self.notices = [Notice(**n) for n in d.get("notices", [])]
+            self.notice_seq = d.get("notice_seq", max((n.id for n in self.notices), default=0))
             self.fc = forecast(self.world)
             self.recs = recommend(self.world)
 
-    def save(self) -> None:
-        """Keep the day across restarts. Written to a temp file first so a crash cannot corrupt it."""
-        if not self.state_path:
+    def _open_saved_day(self) -> bool:
+        row = self.db.one("SELECT day_no, state FROM days WHERE store_id = ?", (self.store_id,))
+        if row is None:
+            return False
+        try:
+            d = json.loads(row["state"])
+            day = (self.store_id, row["day_no"])
+            d["log"] = [{"time": r["clock"], "agent": r["agent"], "text": r["text"], "job_ids": json.loads(r["job_ids"]),
+                         "by": r["by"]} for r in self.db.all(
+                "SELECT clock, agent, text, job_ids, by FROM activity WHERE store_id = ? AND day_no = ? ORDER BY id DESC",
+                day)]
+            d["notices"] = [json.loads(r["data"]) for r in self.db.all(
+                "SELECT data FROM (SELECT id, data FROM notices WHERE store_id = ? AND day_no = ? ORDER BY id DESC"
+                " LIMIT ?) ORDER BY id", (*day, MAX_NOTICES))]
+            self.restore(d)
+        except Exception:  # noqa: BLE001 - a damaged saved day must never stop the app
+            log.exception("Could not open the saved day for %s; starting a fresh one.", self.store_id)
+            return False
+        self.day_no = row["day_no"]
+        self._logged = len(self.log)
+        self._notices_saved = {n.id: n.model_dump_json() for n in self.notices}
+        return True
+
+    def save(self, day: bool = True) -> None:
+        """Keep the day across restarts. The day, its new log entries and the notifications that changed are
+        written in one transaction, so a crash leaves either the old save or the new one, never half of each.
+        `day=False` saves only the log and notifications (marking notifications read changes nothing else)."""
+        if not self.db:
             return
         with self.lock:
-            tmp = self.state_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.snapshot()))
-            tmp.replace(self.state_path)
+            new_log = self.log[: max(0, len(self.log) - self._logged)]
+            changed = [(n, js) for n in self.notices if self._notices_saved.get(n.id) != (js := n.model_dump_json())]
+            now = time.time()
+            with self.db.transaction() as c:
+                if day:
+                    c.execute("INSERT INTO days (store_id, day_no, state, saved_at) VALUES (?, ?, ?, ?) ON CONFLICT"
+                              " (store_id) DO UPDATE SET day_no = excluded.day_no, state = excluded.state,"
+                              " saved_at = excluded.saved_at",
+                              (self.store_id, self.day_no, json.dumps(self.snapshot(with_rows=False)), now))
+                c.executemany("INSERT INTO activity (store_id, day_no, at, clock, agent, text, job_ids, by)"
+                              " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                              [(self.store_id, self.day_no, now, e.time, e.agent, e.text, json.dumps(e.job_ids), e.by)
+                               for e in reversed(new_log)])
+                c.executemany("INSERT INTO notices (store_id, day_no, id, at, recipient, kind, title, handled_by, data)"
+                              " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (store_id, day_no, id) DO UPDATE SET"
+                              " handled_by = excluded.handled_by, data = excluded.data",
+                              [(self.store_id, self.day_no, n.id, n.at, n.to, n.kind, n.title, n.handled_by, js)
+                               for n, js in changed])
+            self._logged = len(self.log)
+            self._notices_saved.update({n.id: js for n, js in changed})
+            if len(self._notices_saved) > len(self.notices):  # forget the ones that have left the bell
+                keep = {n.id for n in self.notices}
+                self._notices_saved = {k: v for k, v in self._notices_saved.items() if k in keep}
 
     # ------------------------------------------------------------------ setup
     def load_sample(self) -> None:
@@ -127,12 +199,19 @@ class Lane:
                 plan[t].sort(key=lambda jid: world.jobs[jid].appointment)
             self.world = world
             self.baseline = world.copy()
+            # a new day: what the database already holds belongs to the previous one
+            self.day_no += 1
+            self._logged = 0
+            self._notices_saved = {}
             self.log: list[LogEntry] = []
             self.decisions: dict[str, list[str]] = {}
             self.notified: set[str] = set()
             self.last_changes: list[dict] = []
             self._mark_plan()
             self.events: list[dict] = []
+            # a new day: notifications about the old day's cars no longer apply
+            self.notices = []
+            self._reloaded = True
             c = self.learned.counts
             self._log("Forecast", f"Loaded the {label}: {len(jobs)} bookings across {len(techs)} bays. Learned from "
                       f"{c['repair_orders']:,} past repair orders, {c['parts_deliveries']:,} parts deliveries and "
@@ -167,21 +246,161 @@ class Lane:
     def _log(self, agent: str, text: str, job_ids: list[str] | None = None) -> None:
         self.log.insert(0, LogEntry(time=self.world.clock, agent=agent, text=text, job_ids=job_ids or [], by=self.actor))
 
-    def acting(self, name: str | None):
-        """Use as `with lane.acting(user.name): ...` so log entries record who made a change."""
+    def acting(self, name: str | None, uid: str | None = None, tech_id: str | None = None, role: str | None = None):
+        """Wrap every change a person makes: `with lane.acting(user.name, user.id, user.tech_id, user.role): ...`
+
+        Log entries and notifications record who made the change. When the change succeeds, technicians
+        whose bay changed are told, the version moves on (so open screens refresh) and the day is saved."""
         lane = self
 
         class _Acting:
             def __enter__(self):
                 lane.lock.acquire()
-                self.prev, lane.actor = lane.actor, name
+                self.prev = (lane.actor, lane.actor_id, lane.actor_tech, lane.actor_role)
+                lane.actor, lane.actor_id, lane.actor_tech, lane.actor_role = name, uid, tech_id, role
+                self.plan = {t: list(q) for t, q in lane.world.plan.items()}
+                self.jobs = set(lane.world.jobs)
+                lane._told, lane._reloaded = set(), False
                 return lane
 
-            def __exit__(self, *exc):
-                lane.actor = self.prev
-                lane.lock.release()
+            def __exit__(self, exc_type, *exc):
+                try:
+                    if exc_type is None:
+                        if not lane._reloaded:
+                            lane._queue_notices(self.plan, self.jobs)
+                        lane.touch()
+                        lane.save()
+                finally:
+                    lane.actor, lane.actor_id, lane.actor_tech, lane.actor_role = self.prev
+                    lane.lock.release()
                 return False
         return _Acting()
+
+    def touch(self) -> None:
+        self.version += 1
+
+    # ------------------------------------------------------------------ notifications
+    def _notify(self, to: str, kind: str, title: str, text: str = "", job_ids: list[str] | None = None,
+                action: str | None = None, data: dict | None = None, by_foresight: bool = False) -> Notice:
+        """`by_foresight`: Foresight's own re-planning, which the person whose action set it off should hear about too."""
+        self.notice_seq += 1
+        n = Notice(id=self.notice_seq, at=time.time(), clock=self.world.clock, to=to, kind=kind, title=title,
+                   text=text, job_ids=job_ids or [], by="Foresight" if by_foresight else self.actor,
+                   by_id=None if by_foresight else self.actor_id, by_tech=None if by_foresight else self.actor_tech,
+                   action=action, data=data or {})
+        self.notices.append(n)
+        if len(self.notices) > MAX_NOTICES:
+            self.notices = self.notices[-MAX_NOTICES:]
+        if to.startswith("tech:"):
+            for j in n.job_ids:
+                self._told.add((to[5:], j))
+        return n
+
+    @staticmethod
+    def _sees(n: Notice, uid: str, can_plan: bool, tech_id: str | None) -> bool:
+        if n.by_id is not None and n.by_id == uid:
+            return False  # nobody is notified about their own change
+        return (n.to == MANAGERS and can_plan) or (tech_id is not None and n.to == f"tech:{tech_id}")
+
+    def notices_for(self, uid: str, can_plan: bool, tech_id: str | None, limit: int = 100) -> dict:
+        with self.lock:
+            mine = [n for n in self.notices if self._sees(n, uid, can_plan, tech_id)]
+            items = []
+            for n in reversed(mine[-limit:]):
+                d = n.model_dump(exclude={"read_by", "by_id"})
+                d["read"] = uid in n.read_by
+                items.append(d)
+            return {"items": items, "unread": sum(1 for n in mine if uid not in n.read_by)}
+
+    def unread_count(self, uid: str, can_plan: bool, tech_id: str | None) -> int:
+        with self.lock:
+            return sum(1 for n in self.notices if self._sees(n, uid, can_plan, tech_id) and uid not in n.read_by)
+
+    def mark_read(self, uid: str, can_plan: bool, tech_id: str | None, ids: list[int] | None) -> None:
+        with self.lock:
+            want = None if ids is None else set(ids)
+            for n in self.notices:
+                if (want is None or n.id in want) and self._sees(n, uid, can_plan, tech_id) and uid not in n.read_by:
+                    n.read_by.append(uid)
+            self.save(day=False)
+
+    def handle_notice(self, nid: int, resolution: str) -> None:
+        """A manager answers a notification: the customer approved or declined extra work, or it has been dealt with."""
+        with self.lock:
+            n = next((x for x in self.notices if x.id == nid and x.to == MANAGERS), None)
+            if n is None:
+                raise LaneError("That notification is no longer here.")
+            if n.handled_by:
+                when = n.data.get("clock_handled")
+                raise LaneError(f"{n.handled_by} already dealt with this" + (f" at {fmt(when)}." if when is not None else "."))
+            first = (self.actor or "The service manager").split(" ")[0]
+            job = self.world.jobs.get(n.job_ids[0]) if n.job_ids else None
+            if n.action == "approve_extra" and resolution == "approved":
+                if job is None or job.status in ("done", "cancelled", "no_show"):
+                    raise LaneError("That car is no longer being worked on, so the extra work can't be added. "
+                                    "Mark it as dealt with instead.")
+                self.event(EventIn(kind="job_overrun", job_id=job.id, extra_hours=n.data.get("extra_hours", 0.5)), announce=False)
+                reply = (f"{first}: the customer said yes to the extra work on the {job.car}",
+                         f"About {round(n.data.get('extra_hours', 0.5) * 60)} minutes added to the plan.")
+            elif n.action == "approve_extra" and resolution == "declined":
+                if job:
+                    self._log("Manager", f"{job.customer} said no to the extra work on the {job.car}.", [job.id])
+                reply = (f"{first}: the customer said no to the extra work" + (f" on the {job.car}" if job else ""),
+                         "Finish the original job only.")
+            else:
+                reply = (f"{first} has seen your " + ("message" if n.kind == "message" else "report")
+                         + (f" about the {job.car}" if job else ""), "")
+            n.handled_by, n.handled_at, n.resolution = self.actor, time.time(), resolution
+            n.data["clock_handled"] = self.world.clock
+            if self.actor_id and self.actor_id not in n.read_by:
+                n.read_by.append(self.actor_id)
+            if n.by_tech:
+                self._notify(f"tech:{n.by_tech}", "answer", reply[0], reply[1], n.job_ids)
+
+    def _queue_notices(self, before: dict[str, list[str]], jobs_before: set[str]) -> None:
+        """Tell each technician when someone else adds cars to their bay, takes cars away or changes their next car."""
+        after = self.world.plan
+        where = {j: t for t, q in before.items() for j in q}
+        now = {j: t for t, q in after.items() for j in q}
+        who = (self.actor or "Foresight").split(" ")[0]
+        for t, q in after.items():
+            if t not in self.world.techs:
+                continue
+            # a technician's own bay: only cars Foresight moved in or out as a result count, not their own re-ordering
+            own = t == self.actor_tech
+            old = before.get(t, [])
+            lines, ids = [], []
+            for j in q:
+                if j in old or (t, j) in self._told:
+                    continue
+                job = self.world.jobs[j]
+                if j not in jobs_before:
+                    lines.append(f"New: {'an urgent ' if job.urgent else 'a '}walk-in, the {job.car}, promised by "
+                                 f"{fmt(job.promised)}.")
+                elif where.get(j) in self.world.techs:
+                    lines.append(f"The {job.car} moved to your bay from {self.world.techs[where[j]].bay}.")
+                else:
+                    lines.append(f"The {job.car} was added to your bay.")
+                ids.append(j)
+            for j in old:
+                if j in q or (t, j) in self._told or j not in self.world.jobs:
+                    continue
+                job = self.world.jobs[j]
+                if now.get(j) in self.world.techs:
+                    lines.append(f"The {job.car} moved to {self.world.techs[now[j]].bay} "
+                                 f"({self.world.techs[now[j]].name}).")
+                else:
+                    lines.append(f"The {job.car} is no longer on your list.")
+                ids.append(j)
+            nxt = lambda qq: next((j for j in qq if j in self.world.jobs and self.world.jobs[j].status == "scheduled"), None)  # noqa: E731
+            if not own and not lines and old and nxt(old) != nxt(q) and nxt(q) is not None and (t, nxt(q)) not in self._told:
+                lines.append(f"Your next car is now the {self.world.jobs[nxt(q)].car}.")
+                ids.append(nxt(q))
+            if lines and own:
+                self._notify(f"tech:{t}", "queue", "Foresight re-planned your bay", " ".join(lines), ids, by_foresight=True)
+            elif lines:
+                self._notify(f"tech:{t}", "queue", f"{who} changed your bay" if self.actor else "Your bay changed",
+                             " ".join(lines), ids)
 
     def _note(self, job_id: str, text: str) -> None:
         self.decisions.setdefault(job_id, []).append(f"{fmt(self.world.clock)}: {text}")
@@ -208,6 +427,9 @@ class Lane:
             self._log("Customer", f'Texted {job.customer}: "Your {job.car} is now expected {eta} instead of '
                       f'{fmt(job.promised)}, because {why}. We will message you when it is ready."', [jid])
             self._note(jid, f"customer warned early, new estimate {eta}")
+            self._notify(MANAGERS, "risk", f"The {job.car} is likely to be late",
+                         f"{round(f['p_late'] * 100)}% chance of missing the {fmt(job.promised)} promise. Foresight "
+                         f"texted {job.customer} a new estimate: {eta}.", [jid])
 
     # ------------------------------------------------------------------ dispatch
     def _reason(self, change: dict, before: World, after: World) -> str:
@@ -445,9 +667,12 @@ class Lane:
             raise LaneError("Choose a job that is on today's schedule.")
         return world.jobs[job_id]
 
-    def event(self, e: EventIn) -> None:
+    def event(self, e: EventIn, announce: bool = True) -> None:
         with self.lock:
             w, b = self.world.copy(), self.baseline.copy()
+            owner = w.tech_of(e.job_id) if e.job_id and e.job_id in w.jobs else None
+            job: Job | None = None
+            replan = True
             if e.kind == "part_delay":
                 job = self._job(w, e.job_id)
                 if job.part is None:
@@ -471,12 +696,46 @@ class Lane:
                 job = self._job(w, e.job_id)
                 if job.part is None:
                     raise LaneError(f"The {job.car} is not waiting on a part.")
+                if job.status == "done":
+                    raise LaneError(f"The {job.car} is already finished.")
+                if job.status == "in_progress" and job.part.eta <= (job.fixed_start or 0):
+                    raise LaneError(f"The {job.car}'s {job.part.name} were already here when work started.")
                 for world in (w, b):
                     p = world.jobs[job.id].part
-                    p.eta, p.confirmed = world.clock, True
+                    if p is not None:
+                        p.eta, p.confirmed = world.clock, True
                 self.world, self.baseline = w, b
                 self._log("Event", f"The {job.car}'s {job.part.name} have arrived.", [job.id])
                 label = "Part arrival"
+            elif e.kind == "part_needed":
+                job = self._job(w, e.job_id)
+                if job.status == "done":
+                    raise LaneError(f"The {job.car} is already finished.")
+                name = (e.part_name or "").strip()
+                if not name:
+                    raise LaneError("Say which part is needed.")
+                if e.new_eta is None or e.new_eta <= w.clock:
+                    raise LaneError("Give the time the part is due, later than the current workshop time.")
+                vendor = (e.part_vendor or "").strip() or "Supplier not known yet"
+                for world in (w, b):
+                    wj = world.jobs[job.id]
+                    old = wj.part
+                    if old is not None and old.eta > world.clock and not (wj.status == "in_progress"
+                                                                          and old.eta <= (wj.fixed_start or 0)):
+                        # still waiting for the first part: the car is ready when the later of the two is here
+                        later = e.new_eta >= old.eta
+                        wj.part = Part(name=f"{old.name} and {name}", vendor=vendor if later else old.vendor,
+                                       eta=max(old.eta, e.new_eta), source="vendor" if later else old.source,
+                                       confirmed=False if later else old.confirmed)
+                    else:
+                        wj.part = Part(name=name, vendor=vendor, eta=e.new_eta)
+                self.world, self.baseline = w, b
+                job = w.jobs[job.id]
+                where = "The car waits on the lift" if job.status == "in_progress" else "The car can't start"
+                self._log("Event", f"The {job.car} needs another part: {name} from {vendor}, due {fmt(e.new_eta)}. "
+                          f"{where} until it arrives.", [job.id])
+                self._note(job.id, f"needs {name}, due {fmt(e.new_eta)}")
+                label = "Part needed"
             elif e.kind in ("cancellation", "no_show"):
                 job = self._job(w, e.job_id)
                 if w.locked(job.id):
@@ -526,6 +785,8 @@ class Lane:
                 label = "Technician leaving"
             elif e.kind == "job_overrun":
                 job = self._job(w, e.job_id)
+                if job.status == "done":
+                    raise LaneError(f"The {job.car} is already finished.")
                 extra = e.extra_hours or 0
                 if extra <= 0:
                     raise LaneError("Give the extra hours the job needs.")
@@ -535,13 +796,158 @@ class Lane:
                 self._log("Event", f"The technician found more work on the {job.car}: about "
                           f"{round(extra * 60)} extra minutes.", [job.id])
                 label = "Job overrun"
+            elif e.kind == "extra_work":
+                job = self._job(w, e.job_id)
+                if self.actor_role in ("manager", "admin"):
+                    raise LaneError("Once the customer agrees, add the time with 'A job needs more time'.")
+                if job.status == "done":
+                    raise LaneError(f"The {job.car} is already finished.")
+                if not e.extra_hours or e.extra_hours <= 0:
+                    raise LaneError("Say roughly how long the extra work would take.")
+                what = (e.note or "").strip()
+                if not what:
+                    raise LaneError("Say what extra work you found.")
+                self._log("Event", f"Extra work found on the {job.car}: {what}, about {round(e.extra_hours * 60)} "
+                          f"minutes. Waiting for {job.customer} to say yes or no.", [job.id])
+                replan = False
+                label = "Extra work found"
+            elif e.kind == "job_start":
+                job = self._job(w, e.job_id)
+                if job.status != "scheduled":
+                    raise LaneError(f"The {job.car} is already {'finished' if job.status == 'done' else 'being worked on'}.")
+                tid = w.tech_of(job.id)
+                busy = next((x for x in w.plan[tid] if w.jobs[x].status == "in_progress"), None)
+                if busy:
+                    raise LaneError(f"Mark the {w.jobs[busy].car} as finished first: it's still in {w.techs[tid].bay}.")
+                if job.part is not None and job.part.eta > w.clock:
+                    raise LaneError(f"The {job.car} is waiting for its {job.part.name} (due {fmt(job.part.eta)}). "
+                                    "Report the part as arrived first.")
+                for world in (w, b):
+                    wj = world.jobs[job.id]
+                    t = world.tech_of(job.id)
+                    if wj.status != "scheduled" or t != tid or any(world.jobs[x].status == "in_progress" for x in world.plan[t]):
+                        continue  # without Foresight the car may be somewhere else; leave that copy of the day alone
+                    wj.status, wj.fixed_start, wj.arrived = "in_progress", world.clock, True
+                    q = world.plan[t]
+                    q.remove(job.id)
+                    q.insert(next((i for i, x in enumerate(q) if not world.locked(x)), len(q)), job.id)
+                self.world, self.baseline = w, b
+                self._log("Event", f"Work started on the {job.car} in {w.techs[tid].bay}.", [job.id])
+                label = "Car started"
+            elif e.kind == "job_done":
+                job = self._job(w, e.job_id)
+                if job.status != "in_progress":
+                    raise LaneError(f"The {job.car} is {'already finished' if job.status == 'done' else 'not being worked on yet'}.")
+                for world in (w, b):
+                    wj = world.jobs[job.id]
+                    if wj.status == "in_progress":
+                        wj.status, wj.actual_end = "done", max(world.clock, wj.fixed_start or world.clock)
+                        if wj.part is not None and wj.part.eta > world.clock:
+                            wj.part.eta, wj.part.confirmed = world.clock, True
+                self.world, self.baseline = w, b
+                late = w.clock > job.promised + 0.05
+                self._log("Event", f"The {job.car} is finished and ready for {job.customer}"
+                          + (f", {round((w.clock - job.promised) * 60)} minutes after the promised time." if late else
+                             f", before the promised {fmt(job.promised)}."), [job.id])
+                label = "Car finished"
+            elif e.kind == "message":
+                text = (e.note or "").strip()
+                if not text:
+                    raise LaneError("Write a message.")
+                if e.job_id:
+                    job = self._job(w, e.job_id)
+                if self.actor_role not in ("technician", None) and not e.tech_id and not owner:
+                    raise LaneError("Choose who the message is for.")
+                replan = False
+                label = "Message"
             else:  # pragma: no cover - validated by the model
                 raise LaneError("Unknown event.")
-            if e.kind != "part_delay":
+            if e.kind not in NOTE_KINDS and e.kind not in ("part_delay", "job_start", "job_done"):
                 self.events.append(e.model_dump())
-            if self.autopilot:
-                self.run_dispatch(label)
-            self.refresh()
+            before = {j: f["p_late"] for j, f in self.fc["jobs"].items()}
+            if replan:
+                if self.autopilot:
+                    # starting or finishing a car is routine: a quick local search keeps the technician waiting less
+                    self.run_dispatch(label, full=e.kind not in ("job_start", "job_done", "part_arrived"))
+                self.refresh()
+            if announce:
+                self._announce(e, self.world.jobs.get(job.id) if job else None, owner, before)
+
+    def _announce(self, e: EventIn, job: Job | None, owner: str | None, before: dict[str, float]) -> None:
+        """Tell the people who need to know: managers about anything a technician reports, and a technician
+        about changes someone else made to the cars in their bay."""
+        first = (self.actor or "Someone").split(" ")[0]
+        car = f"the {job.car}" if job else ""
+        ids = [job.id] if job else []
+        mins = round((e.extra_hours or 0) * 60)
+        risk = ""
+        if job is not None and job.id in self.fc["jobs"] and job.status != "done":
+            p, was = self.fc["jobs"][job.id]["p_late"], before.get(job.id)
+            risk = (f" Chance of missing the {fmt(job.promised)} promise: {round(p * 100)}%"
+                    + (f", was {round(was * 100)}%." if was is not None and round(was * 100) != round(p * 100) else "."))
+        part = job.part.name if job and job.part else "part"
+        vendor = (e.part_vendor or "").strip() or "a supplier not chosen yet"
+        if self.actor_role == "technician":
+            action, data = None, {}
+            if e.kind == "job_overrun":
+                title, text = f"{first}: {car} needs more time", f"About {mins} extra minutes.{risk}"
+            elif e.kind == "part_delay":
+                title, text = f"{first}: a part for {car} is late", f"The {part} now arrive at {fmt(e.new_eta)}.{risk}"
+            elif e.kind == "part_arrived":
+                title, text = f"{first}: {car}'s part arrived", f"The car can be worked on now.{risk}"
+            elif e.kind == "part_needed":
+                title = f"{first}: {car} needs another part"
+                text = f"{e.part_name} from {vendor}, due {fmt(e.new_eta)}. Check it has been ordered.{risk}"
+                action = "acknowledge"
+            elif e.kind == "extra_work":
+                note = (e.note or "").strip().rstrip(".")
+                title = f"{first} found extra work on {car}"
+                text = f"{note}. About {mins} minutes. Ask {job.customer} whether they want it done."
+                action, data = "approve_extra", {"extra_hours": e.extra_hours, "note": note}
+            elif e.kind == "job_start":
+                title, text = f"{first} started {car}", f"Promised by {fmt(job.promised)}.{risk}"
+            elif e.kind == "job_done":
+                late = self.world.clock > job.promised + 0.05
+                title = f"{first} finished {car}"
+                text = (f"Ready for {job.customer}, {round((self.world.clock - job.promised) * 60)} minutes after the "
+                        f"promised {fmt(job.promised)}." if late else f"Ready for {job.customer}, on time.")
+            elif e.kind == "tech_leaves":
+                title = f"{first} has to leave at {fmt(self.world.techs[e.tech_id].shift_end)}"
+                text = ("Foresight has re-planned the cars in their bay." if self.autopilot
+                        else "Their cars need a new plan: open Optimise.")
+                action = "acknowledge"
+            elif e.kind == "message":
+                title, text, action = f"Message from {first}" + (f" about {car}" if job else ""), (e.note or "").strip(), "acknowledge"
+            else:
+                return
+            self._notify(MANAGERS, e.kind, title, text, ids, action, data)
+            return
+        # a manager (or Foresight itself) changed something: tell the technician it affects
+        tgt = e.tech_id if e.kind in ("tech_leaves", "message") and e.tech_id else owner
+        if tgt is None or tgt == self.actor_tech or tgt not in self.world.techs:
+            return
+        if e.kind == "part_delay":
+            title, text = f"{first}: a part for {car} is late", f"The {part} now arrive at {fmt(e.new_eta)}."
+        elif e.kind == "part_arrived":
+            title, text = f"{first}: {car}'s part arrived", "You can work on it now."
+        elif e.kind == "part_needed":
+            title, text = f"{first}: {car} needs another part", f"{e.part_name}, due {fmt(e.new_eta)}."
+        elif e.kind == "job_overrun":
+            title, text = f"{first} added time to {car}", f"About {mins} extra minutes."
+        elif e.kind in ("cancellation", "no_show"):
+            title = f"{job.customer} {'cancelled' if e.kind == 'cancellation' else 'did not come'}"
+            text = f"{car[0].upper() + car[1:]} is off your list."
+        elif e.kind == "tech_leaves":
+            title, text = f"{first} changed your shift", f"Your shift now ends at {fmt(self.world.techs[tgt].shift_end)}."
+        elif e.kind == "job_start":
+            title, text = f"{first} marked {car} as started", ""
+        elif e.kind == "job_done":
+            title, text = f"{first} marked {car} as finished", ""
+        elif e.kind == "message":
+            title, text = f"Message from {first}" + (f" about {car}" if job else ""), (e.note or "").strip()
+        else:
+            return
+        self._notify(f"tech:{tgt}", e.kind, title, text, ids)
 
     def _naive_slot(self, world: World, job: Job) -> str | None:
         """Where a busy manager would squeeze a walk-in: the first eligible bay."""
@@ -785,6 +1191,8 @@ class Lane:
                 "job_types": JOB_TYPES,
                 "sister_store": SISTER_STORE,
                 "events": len(self.events),
+                "version": self.version,
+                "suppliers": sorted(k for k in self.learned.delays if k != SISTER_STORE),
             }
 
     def _describe_rec(self, r: dict) -> dict:

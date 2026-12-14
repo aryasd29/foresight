@@ -10,6 +10,7 @@ import { Logo } from './components/ui/Logo'
 import { Drawer } from './components/ui/Overlay'
 import { ChatDrawer } from './features/assistant/ChatDrawer'
 import { LoginPage } from './features/auth/LoginPage'
+import { JoinPage, PasswordDialog, ResetPage, SignedInLink } from './features/auth/AccountPages'
 import { CarsPage } from './features/cars/CarsPage'
 import { CompareDialog } from './features/compare/CompareDialog'
 import { InsightsPage } from './features/insights/InsightsPage'
@@ -40,6 +41,7 @@ function Panels() {
     case 'optimise': return <OptimiseDialog />
     case 'help': return <HelpDialog />
     case 'search': return <SearchPalette />
+    case 'password': return <PasswordDialog />
   }
 }
 
@@ -115,7 +117,11 @@ function Shell() {
 
 function Gate() {
   const { session, checking } = useAuth()
+  const { pathname } = useLocation()
+  const link = pathname.match(/^\/(join|reset)\/([^/]+)$/)
   if (checking) return <div className="boot"><div className="boot-card"><h1 className="boot-brand"><Logo /><span className="wordmark">Foresight</span></h1><p className="muted">Checking your sign-in…</p></div></div>
+  if (link && session) return <SignedInLink />
+  if (link) return link[1] === 'join' ? <JoinPage code={link[2]} /> : <ResetPage code={link[2]} />
   if (!session) return <LoginPage />
   // a fresh lane state (and chat) for each person who signs in
   return (

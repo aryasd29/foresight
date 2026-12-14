@@ -98,6 +98,17 @@ def _part_signature(job: Job) -> tuple:
             None if p is None else (p.eta, p.source, p.confirmed, p.vendor))
 
 
+def _part_ready(p, u: np.ndarray, L: Learned) -> np.ndarray:
+    """When the part is in the workshop, per simulated day: a confirmed time is nearly certain,
+    otherwise the supplier's real delivery history decides."""
+    if p.confirmed:
+        delay = 0.25 * u[:, 2]
+    else:
+        arr = L.delay_samples(SISTER_STORE if p.source == "sister" else p.vendor)
+        delay = arr[np.minimum((u[:, 2] * len(arr)).astype(int), len(arr) - 1)]
+    return p.eta + delay
+
+
 def simulate_bay(world: World, tech_id: str, n: int, salt: int, median: bool = False, buckets: bool = False) -> BayResult:
     tech_sig = world.techs[tech_id].model_dump_json()
     key = (tech_id, tuple(world.plan[tech_id]), tuple(_part_signature(world.jobs[j]) for j in world.plan[tech_id]),
@@ -134,6 +145,12 @@ def simulate_bay(world: World, tech_id: str, n: int, salt: int, median: bool = F
                 start = np.full(size, job.fixed_start)
                 end = np.maximum(start + hours * ratio, clock + 0.1)
                 ns = np.zeros(size, dtype=bool)
+                p = job.part
+                if p is not None and job.fixed_start is not None and p.eta > job.fixed_start:
+                    # a part found to be needed after work started: the car waits on the lift for it,
+                    # then needs about a quarter of the job's time to finish
+                    ready = np.maximum(_part_ready(p, u, L), clock)
+                    end = np.maximum(end, ready + 0.25 * hours * ratio)
             else:
                 if median or job.arrived or clock >= job.appointment:
                     ns = np.zeros(size, dtype=bool)
@@ -141,13 +158,7 @@ def simulate_bay(world: World, tech_id: str, n: int, salt: int, median: bool = F
                     ns = u[:, 0] < L.no_show_rate(job.appointment)
                 ready = np.full(size, job.appointment)
                 if job.part is not None:
-                    p = job.part
-                    if p.confirmed:
-                        delay = 0.25 * u[:, 2]
-                    else:
-                        arr = L.delay_samples(SISTER_STORE if p.source == "sister" else p.vendor)
-                        delay = arr[np.minimum((u[:, 2] * len(arr)).astype(int), len(arr) - 1)]
-                    ready = np.maximum(ready, p.eta + delay)
+                    ready = np.maximum(ready, _part_ready(job.part, u, L))
                 ready = np.maximum(ready, clock)
                 car_in = np.maximum.reduce([free, np.full(size, job.appointment), np.full(size, clock)])
                 start = np.maximum(free, ready)

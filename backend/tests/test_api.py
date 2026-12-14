@@ -92,17 +92,11 @@ def test_technicians_can_be_added_and_removed(client):
     assert all(t["id"] != "farah" for t in s["technicians"])
 
 
-def test_day_survives_a_restart(client, tmp_path):
+def test_day_survives_a_restart(client):
     from app.lane import Lane
     client.post("/api/clock", json={"to": 9.0})
     client.post("/api/events", json={"kind": "cancellation", "job_id": "ro-51013"})
-    path = tmp_path / "state.json"
-    lane.state_path, old = path, lane.state_path
-    try:
-        lane.save()
-        again = Lane(state_path=path)
-    finally:
-        lane.state_path = old
+    again = Lane(db=lane.db, store_id=lane.store_id, learned=lane.learned)
     assert again.world.clock == 9.0
     assert again.state()["plan"] == lane.state()["plan"]
     assert again.state()["kpis"] == lane.state()["kpis"]
@@ -142,17 +136,12 @@ def test_moving_a_car_back_by_hand_clears_the_undo(client):
     assert s["plan"] == planned and s["hand_moves"] == []
 
 
-def test_a_new_foresight_plan_is_the_one_to_go_back_to(client, tmp_path):
+def test_a_new_foresight_plan_is_the_one_to_go_back_to(client):
     from app.lane import Lane
     planned = client.post("/api/replan").json()["plan"]
     _move_one_car(client, planned)
-    path = tmp_path / "state.json"
-    lane.state_path, old = path, lane.state_path
-    try:
-        lane.save()
-        again = Lane(state_path=path)
-    finally:
-        lane.state_path = old
+    again = Lane(store_id="s01", learned=lane.learned)  # in memory only, so undoing here leaves the saved day alone
+    again.restore(lane.snapshot())
     assert again.state()["hand_moves"] == lane.state()["hand_moves"] != [], "a restart keeps the moves and the plan to go back to"
     again.undo_hand_moves()
     assert again.state()["plan"] == planned

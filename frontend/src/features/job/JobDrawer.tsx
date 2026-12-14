@@ -8,7 +8,7 @@ import { fmt } from '../../lib/format'
 import { stageOf } from '../../lib/risk'
 import { useAuth } from '../../state/AuthContext'
 import { useLoadedLane } from '../../state/LaneContext'
-import type { Explanation } from '../../types'
+import type { Explanation, ReportKind } from '../../types'
 import { useHandMoves } from '../today/HandMoves'
 
 /** Everything about one car: its timing, why it is at risk, what was done, and quick actions. */
@@ -35,7 +35,11 @@ export function JobDrawer({ id }: { id: string }) {
   const canReport = can('plan') || (can('report_own') && mine)
   const movable = can('plan') && !!owner && job.status === 'scheduled'
   const targets = state.technicians.filter(t => t.id !== owner && (!state.job_types[job.type]?.needs_ev || t.ev_certified))
-  const report = (kind: 'part_delay' | 'part_arrived' | 'job_overrun' | 'cancellation') => open({ kind: 'report', preset: { kind, jobId: id } })
+  const report = (kind: ReportKind) => open({ kind: 'report', preset: { kind, jobId: id } })
+  const waiting = !!job.part && job.part.eta > state.clock
+  const bayBusy = !!owner && (state.plan[owner] || []).some(j => state.jobs[j]?.status === 'in_progress')
+  const mark = (kind: 'job_start' | 'job_done') =>
+    run(kind === 'job_start' ? 'Starting' : 'Saving', () => api.report({ kind, job_id: id }), kind === 'job_start' ? `Started the ${job.car}` : `The ${job.car} is finished`)
 
   return (
     <Drawer title={`${job.car}, ${job.customer}`} onClose={close}
@@ -43,10 +47,15 @@ export function JobDrawer({ id }: { id: string }) {
         <div className="quick">
           <span className="muted">Something changed for this car?</span>
           <div className="quick-row">
-            {job.part && stage !== 'in_bay' && <button className="btn" onClick={() => report('part_delay')}>Part is late</button>}
-            {job.part && stage === 'waiting_part' && <button className="btn" onClick={() => report('part_arrived')}>Part arrived</button>}
+            {job.status === 'in_progress' && <button className="btn btn-primary" disabled={!!busy} onClick={() => mark('job_done')}>Finished</button>}
+            {job.status === 'scheduled' && !waiting && !bayBusy && (job.arrived || job.appointment <= state.clock) &&
+              <button className="btn" disabled={!!busy} onClick={() => mark('job_start')}>Start work</button>}
+            {waiting && <button className="btn" onClick={() => report('part_delay')}>Part is late</button>}
+            {waiting && <button className="btn" onClick={() => report('part_arrived')}>Part arrived</button>}
+            <button className="btn" onClick={() => report('part_needed')}>Needs another part</button>
             <button className="btn" onClick={() => report('job_overrun')}>Needs more time</button>
-            {job.status === 'scheduled' && <button className="btn" onClick={() => report('cancellation')}>Cancelled</button>}
+            {mine && !can('plan') && <button className="btn" onClick={() => report('extra_work')}>Found extra work</button>}
+            {job.status === 'scheduled' && can('plan') && <button className="btn" onClick={() => report('cancellation')}>Cancelled</button>}
           </div>
         </div>
       ) : undefined}>

@@ -2,8 +2,11 @@
 
 * Passwords are stored as PBKDF2-SHA256 hashes with a random salt (standard library only).
 * A session is an HMAC-signed token in an HttpOnly cookie. The secret comes from
-  FORESIGHT_SECRET_KEY; without it a random one is made at start-up, so sessions
-  end when the server restarts.
+  FORESIGHT_SECRET_KEY; without it one is made once and kept in the data folder, so
+  sign-ins survive a restart. Changing a password ends that person's other sessions.
+* After 5 wrong passwords for one email, sign-in for that email pauses for 10 minutes.
+* New people join through one-time invite links; forgotten passwords are reset through
+  one-time links an admin makes. Links are stored only as hashes.
 * Every API route asks for a permission, never a role, so the role table below is
   the one place that decides who may do what.
 """
@@ -15,14 +18,17 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
+import sqlite3
 import threading
 import time
-from pathlib import Path
 from typing import Callable
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
+
+from .db import Database
 
 log = logging.getLogger("foresight.auth")
 
@@ -83,49 +89,54 @@ def verify_password(password: str, stored: str) -> bool:
 
 # ---------------------------------------------------------------- user store
 class UserStore:
-    """Accounts in a JSON file. A production deployment would use the dealer group's identity provider."""
+    """Accounts, one row each in the users table. A production deployment would use the dealer group's
+    identity provider."""
 
-    def __init__(self, path: Path):
-        self.path = path
-        self._lock = threading.Lock()
-        self._users: dict[str, User] = {}
-        if path.exists():
-            self._users = {u["id"]: User(**u) for u in json.loads(path.read_text())}
+    COLS = "id, name, email, role, store_id, tech_id, password_hash"
 
-    def _save(self) -> None:
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps([u.model_dump() for u in self._users.values()], indent=1))
-        tmp.replace(self.path)
+    def __init__(self, db: Database):
+        self.db = db
+
+    def _user(self, r) -> User | None:
+        return User(**dict(r)) if r else None
 
     def all(self, store_id: str | None = None) -> list[User]:
-        return [u for u in self._users.values() if store_id is None or u.store_id == store_id]
+        if store_id is None:
+            rows = self.db.all(f"SELECT {self.COLS} FROM users ORDER BY created, id")
+        else:
+            rows = self.db.all(f"SELECT {self.COLS} FROM users WHERE store_id = ? ORDER BY created, id", (store_id,))
+        return [User(**dict(r)) for r in rows]
 
     def get(self, uid: str) -> User | None:
-        return self._users.get(uid)
+        return self._user(self.db.one(f"SELECT {self.COLS} FROM users WHERE id = ?", (uid,)))
 
     def by_email(self, email: str) -> User | None:
-        e = email.strip().lower()
-        return next((u for u in self._users.values() if u.email.lower() == e), None)
+        return self._user(self.db.one(f"SELECT {self.COLS} FROM users WHERE email = ?", (email.strip(),)))
 
     def add(self, user: User) -> User:
-        with self._lock:
-            if user.id in self._users or self.by_email(user.email):
-                raise ValueError("Someone with that email already has an account.")
-            self._users[user.id] = user
-            self._save()
+        try:
+            self.db.run("INSERT INTO users (id, name, email, role, store_id, tech_id, password_hash, created)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (user.id, user.name, user.email, user.role, user.store_id, user.tech_id, user.password_hash,
+                         time.time()))
+        except sqlite3.IntegrityError:
+            raise ValueError("Someone with that email already has an account.") from None
         return user
 
     def update(self, uid: str, **changes) -> User:
-        with self._lock:
-            u = self._users[uid]
-            self._users[uid] = u.model_copy(update=changes)
-            self._save()
-            return self._users[uid]
+        u = self.get(uid)
+        if u is None:
+            raise KeyError(uid)
+        u = u.model_copy(update=changes)
+        try:
+            self.db.run("UPDATE users SET name = ?, email = ?, role = ?, store_id = ?, tech_id = ?, password_hash = ?"
+                        " WHERE id = ?", (u.name, u.email, u.role, u.store_id, u.tech_id, u.password_hash, uid))
+        except sqlite3.IntegrityError:
+            raise ValueError("Someone with that email already has an account.") from None
+        return u
 
     def remove(self, uid: str) -> None:
-        with self._lock:
-            self._users.pop(uid, None)
-            self._save()
+        self.db.run("DELETE FROM users WHERE id = ?", (uid,))
 
 
 DEMO_USERS = [
@@ -150,6 +161,120 @@ def seed_demo_users(store: UserStore, password: str | None) -> str | None:
     return pw
 
 
+EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def valid_email(email: str) -> bool:
+    return bool(EMAIL.match(email.strip()))
+
+
+def password_problem(password: str) -> str | None:
+    if len(password) < 8:
+        return "Use at least 8 characters for the password."
+    if password.strip() == "" or len(set(password)) < 3:
+        return "That password is too easy to guess. Mix a few different characters."
+    return None
+
+
+def _pv(user: User) -> str:
+    """Changes whenever the password changes, so sessions issued before a password change stop working."""
+    return hashlib.sha256(user.password_hash.encode()).hexdigest()[:12]
+
+
+# ---------------------------------------------------------------- sign-in limits
+class Throttle:
+    """Pauses sign-in for an email after too many wrong passwords."""
+
+    def __init__(self, limit: int = 5, window_s: int = 600):
+        self.limit, self.window = limit, window_s
+        self._fails: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def wait_s(self, key: str) -> int:
+        with self._lock:
+            now = time.time()
+            recent = [t for t in self._fails.get(key, []) if now - t < self.window]
+            self._fails[key] = recent
+            return int(self.window - (now - recent[0])) + 1 if len(recent) >= self.limit else 0
+
+    def fail(self, key: str) -> None:
+        with self._lock:
+            self._fails.setdefault(key, []).append(time.time())
+
+    def clear(self, key: str) -> None:
+        with self._lock:
+            self._fails.pop(key, None)
+
+
+# ---------------------------------------------------------------- invite and reset links
+class Link(BaseModel):
+    id: str
+    kind: str                 # "invite" or "reset"
+    code_hash: str
+    store_id: str
+    role: str | None = None   # invites: the role the new account gets
+    tech_id: str | None = None
+    email: str | None = None  # invites: optional, the only email that may use it
+    uid: str | None = None    # resets: whose password it resets
+    created_by: str | None = None
+    created: float
+    expires: float
+    used: bool = False
+
+
+class Links:
+    """Invite and reset links, one row each. Used and expired links stay in the table as a record."""
+
+    INVITE_DAYS = 7
+    RESET_HOURS = 24
+    COLS = "id, kind, code_hash, store_id, role, tech_id, email, uid, created_by, created, expires, used"
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    @staticmethod
+    def _hash(code: str) -> str:
+        return hashlib.sha256(code.encode()).hexdigest()
+
+    @staticmethod
+    def _link(r) -> Link:
+        d = dict(r)
+        d["used"] = bool(d["used"])
+        return Link(**d)
+
+    def make(self, kind: str, store_id: str, created_by: str, **fields) -> tuple[Link, str]:
+        code = secrets.token_urlsafe(18)
+        life = self.INVITE_DAYS * 86400 if kind == "invite" else self.RESET_HOURS * 3600
+        link = Link(id=secrets.token_hex(6), kind=kind, code_hash=self._hash(code), store_id=store_id,
+                    created_by=created_by, created=time.time(), expires=time.time() + life, **fields)
+        with self.db.transaction() as c:
+            if kind == "reset":  # one live reset link per person
+                c.execute("UPDATE links SET used = 1 WHERE kind = 'reset' AND uid = ?", (link.uid,))
+            c.execute(f"INSERT INTO links ({self.COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                      (link.id, link.kind, link.code_hash, link.store_id, link.role, link.tech_id, link.email,
+                       link.uid, link.created_by, link.created, link.expires, int(link.used)))
+        return link, code
+
+    def find(self, code: str) -> Link | None:
+        # the code itself is never stored; looking up its hash reveals nothing about other links
+        r = self.db.one(f"SELECT {self.COLS} FROM links WHERE code_hash = ?", (self._hash(code or ""),))
+        if r is None or r["used"] or r["expires"] < time.time():
+            return None
+        return self._link(r)
+
+    def use(self, link_id: str) -> None:
+        self.db.run("UPDATE links SET used = 1 WHERE id = ?", (link_id,))
+
+    def pending(self, store_id: str, kind: str = "invite") -> list[Link]:
+        rows = self.db.all(f"SELECT {self.COLS} FROM links WHERE store_id = ? AND kind = ? AND used = 0 AND expires > ?"
+                           " ORDER BY created DESC", (store_id, kind, time.time()))
+        return [self._link(r) for r in rows]
+
+    def remove(self, link_id: str, store_id: str) -> bool:
+        return self.db.run("UPDATE links SET used = 1 WHERE id = ? AND store_id = ? AND used = 0",
+                           (link_id, store_id)) > 0
+
+
 # ---------------------------------------------------------------- sessions
 class Sessions:
     def __init__(self, secret: str | None):
@@ -163,7 +288,8 @@ class Sessions:
 
     def issue(self, user: User) -> str:
         body = base64.urlsafe_b64encode(json.dumps(
-            {"uid": user.id, "exp": int(time.time() + SESSION_HOURS * 3600), "sid": secrets.token_hex(8)}).encode()).decode()
+            {"uid": user.id, "exp": int(time.time() + SESSION_HOURS * 3600), "sid": secrets.token_hex(8),
+             "pv": _pv(user)}).encode()).decode()
         return f"{body}.{self._sign(body.encode())}"
 
     def read(self, token: str | None) -> dict | None:
@@ -190,12 +316,22 @@ class Sessions:
 
 
 class Auth:
-    def __init__(self, users: UserStore, sessions: Sessions, demo_login: bool):
+    def __init__(self, users: UserStore, sessions: Sessions, demo_login: bool, links: Links | None = None,
+                 signup: bool = True):
         self.users, self.sessions, self.demo_login = users, sessions, demo_login
+        self.links = links
+        self.signup = signup
+        self.throttle = Throttle()
+
+    def session_user(self, token: str | None) -> User | None:
+        data = self.sessions.read(token)
+        user = self.users.get(data["uid"]) if data else None
+        if user is None or data.get("pv") != _pv(user):
+            return None
+        return user
 
     def current_user(self, request: Request) -> User:
-        data = self.sessions.read(request.cookies.get(COOKIE))
-        user = self.users.get(data["uid"]) if data else None
+        user = self.session_user(request.cookies.get(COOKIE))
         if user is None:
             raise HTTPException(status_code=401, detail="Please sign in.")
         return user
@@ -208,8 +344,23 @@ class Auth:
         return dep
 
 
-def from_env(data_dir: Path) -> Auth:
-    users = UserStore(data_dir / "users.json")
+def _secret(db: Database) -> str:
+    """FORESIGHT_SECRET_KEY if set, otherwise a key made once and kept in the database."""
+    if os.environ.get("FORESIGHT_SECRET_KEY"):
+        return os.environ["FORESIGHT_SECRET_KEY"]
+    key = db.setting("secret_key")
+    if not key:
+        key = secrets.token_hex(32)
+        db.set_setting("secret_key", key)
+        log.info("Made a signing key and kept it in the database, so sign-ins survive restarts.")
+    return key
+
+
+def _flag(name: str, default: str) -> bool:
+    return os.environ.get(name, default).lower() in ("1", "true", "yes")
+
+
+def from_env(db: Database) -> Auth:
+    users = UserStore(db)
     seed_demo_users(users, os.environ.get("FORESIGHT_DEMO_PASSWORD") or None)
-    demo = os.environ.get("FORESIGHT_DEMO_LOGIN", "1").lower() in ("1", "true", "yes")
-    return Auth(users, Sessions(os.environ.get("FORESIGHT_SECRET_KEY")), demo)
+    return Auth(users, Sessions(_secret(db)), _flag("FORESIGHT_DEMO_LOGIN", "1"), Links(db), _flag("FORESIGHT_SIGNUP", "1"))

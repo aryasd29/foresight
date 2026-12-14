@@ -4,6 +4,7 @@ import { useAuth } from '../../state/AuthContext'
 import { Icon } from '../../components/ui/Icon'
 import { Logo } from '../../components/ui/Logo'
 import type { DemoAccount } from '../../types'
+import { SignUpForm } from './AccountPages'
 
 const WHAT: Record<string, string> = {
   manager: 'Plans the day and approves changes',
@@ -20,6 +21,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [demo, setDemo] = useState<DemoAccount[]>([])
+  const [mode, setMode] = useState<'in' | 'up'>('in')
   useEffect(() => { document.title = 'Sign in | Foresight'; api.demoAccounts().then(setDemo).catch(() => setDemo([])) }, [])
 
   const go = (fn: () => Promise<void>) => {
@@ -33,16 +35,23 @@ export function LoginPage() {
       <div className="login-wrap">
         <header className="login-brand">
           <span className="login-mark"><Logo size={44} /><span className="wordmark">Foresight</span></span>
-          <h1>Sign in</h1>
+          <h1>{mode === 'in' ? 'Sign in' : 'Create your workshop'}</h1>
           <p>Dispatch planning for dealership service departments.</p>
         </header>
-        <form className="login-box" onSubmit={e => { e.preventDefault(); go(() => signIn(email, password)) }}>
+        {health?.signup && (
+          <div className="seg login-tabs" role="tablist" aria-label="Sign in or create a workshop">
+            <button role="tab" aria-selected={mode === 'in'} className={mode === 'in' ? 'on' : ''} onClick={() => setMode('in')}>Sign in</button>
+            <button role="tab" aria-selected={mode === 'up'} className={mode === 'up' ? 'on' : ''} onClick={() => setMode('up')}>New workshop</button>
+          </div>
+        )}
+        {mode === 'up' ? <SignUpForm /> : <form className="login-box" onSubmit={e => { e.preventDefault(); go(() => signIn(email, password)) }}>
           <div className="field"><label htmlFor="l-email">Work email</label>
             <input id="l-email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@dealership.com" /></div>
           <div className="field"><label htmlFor="l-pw">Password</label>
             <input id="l-pw" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></div>
           {error && <p className="inline-error" role="alert">{error}</p>}
           <button className="btn btn-primary btn-lg" disabled={busy}>Sign in</button>
+          <p className="form-note">Forgot your password? Ask your workshop's admin for a reset link. New to a workshop? Ask its admin for an invite link.</p>
           {demo.length > 0 && (
             <>
               <p className="login-or">or try a demo account</p>
@@ -58,7 +67,7 @@ export function LoginPage() {
             </>
           )}
           {health && !health.llm && <p className="form-note">No language model connected. The assistant will use built-in answers.</p>}
-        </form>
+        </form>}
         <p className="login-small">Team Vortex · Tek-Qubit: Women of Impact 2026. A prototype: the dealership data is synthetic.</p>
       </div>
     </main>

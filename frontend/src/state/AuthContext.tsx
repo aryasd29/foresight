@@ -11,6 +11,8 @@ interface AuthValue {
   signIn: (email: string, password: string) => Promise<void>
   demoSignIn: (id: string) => Promise<void>
   signOut: () => Promise<void>
+  /** take a session the server just issued (sign-up, invite, reset link, password change) */
+  adopt: (s: Session) => void
 }
 
 const Ctx = createContext<AuthValue | null>(null)
@@ -38,7 +40,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => { try { await api.logout() } finally { setSession(null) } }, [])
   const can = useCallback((p: Permission) => !!session?.user.permissions.includes(p), [session])
 
-  const value = useMemo(() => ({ session, checking, health, can, signIn, demoSignIn, signOut }),
-    [session, checking, health, can, signIn, demoSignIn, signOut])
+  const adopt = useCallback((s: Session) => setSession(s), [])
+  const value = useMemo(() => ({ session, checking, health, can, signIn, demoSignIn, signOut, adopt }),
+    [session, checking, health, can, signIn, demoSignIn, signOut, adopt])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

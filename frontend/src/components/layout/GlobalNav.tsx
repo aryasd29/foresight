@@ -5,6 +5,7 @@ import { useLoadedLane } from '../../state/LaneContext'
 import { Icon } from '../ui/Icon'
 import { Logo } from '../ui/Logo'
 import { AccountMenu } from './AccountMenu'
+import { NotificationsMenu } from './Notifications'
 import { navFor, type NavItem } from './nav'
 
 /** The app bar: the mark, every page, search, the assistant, help and the signed-in person.
@@ -49,6 +50,7 @@ export function GlobalNav() {
           <button className="gnav-search" onClick={panel('search')} aria-label="Search" aria-keyshortcuts="/" title="Search (/)"><Icon name="search" size={16} /><span>Search cars or pages</span><kbd>/</kbd></button>
           <button className="gnav-icon" onClick={panel('chat')} aria-label="Assistant" aria-keyshortcuts="A" title="Assistant (A)"><Icon name="chat" size={16} /></button>
           <button className="gnav-icon gnav-help" onClick={panel('help')} aria-label="Help" aria-keyshortcuts="?" title="Help (?)"><Icon name="help" size={16} /></button>
+          <NotificationsMenu />
           <AccountMenu />
           <button className="gnav-icon gnav-burger" aria-label={menu ? 'Close menu' : 'Menu'} aria-expanded={menu} aria-controls="gmenu" onClick={() => setMenu(m => !m)}>
             <span /><span />

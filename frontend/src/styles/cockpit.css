@@ -151,3 +151,12 @@
 .filepick-name { font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .move-undo { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; font-size: var(--text-sm); color: var(--muted); }
 .move-undo .link-btn { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
+.page-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.myday-wait { display: flex; align-items: center; gap: 6px; margin-top: var(--s2); padding: 8px 12px; border-radius: var(--r-sm); background: var(--watch-bg); color: var(--watch); font-size: var(--text-sm); }
+.myday-actions .muted { align-self: center; font-size: var(--text-sm); }
+.login-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: var(--r-md); background: var(--surface-3); }
+.login-tabs button { min-height: 34px; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font-weight: 500; font-size: var(--text-sm); }
+.login-tabs button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(10, 20, 35, 0.12); }
+.login-box > a.btn-lg { width: 100%; }
+.copy-link { display: flex; gap: var(--s2); align-items: center; }
+.copy-link input { font-family: var(--font-mono); font-size: var(--text-xs); }

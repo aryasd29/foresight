@@ -23,6 +23,9 @@ export interface LaneState {
   recommendations: Recommendation[]; log: LogEntry[]; job_types: Record<string, JobType>; sister_store: string; events: number
   /** cars a manager moved by hand since Foresight last planned the day; undoing puts them back */
   hand_moves: { job_id: string; car: string }[]
+  /** changes with every change to the day, so open screens know to fetch it again */
+  version: number
+  suppliers: string[]
 }
 export interface Explanation {
   job_id: string; car?: string; customer?: string; type?: string; bay?: string; technician?: string
@@ -47,10 +50,20 @@ export type Permission = 'view' | 'ask' | 'simulate' | 'plan' | 'setup' | 'repor
 export interface Me { id: string; name: string; email: string; role: Role; role_label: string; store_id: string; tech_id: string | null; permissions: Permission[] }
 export interface Session { user: Me; store: { id: string; name: string } }
 export interface DemoAccount { id: string; name: string; role: Role; role_label: string; store: string }
-export interface Health { ok: boolean; llm: boolean; provider: string; model: string; demo_login: boolean }
+export interface Health { ok: boolean; llm: boolean; provider: string; model: string; demo_login: boolean; signup: boolean }
 export interface AuditRow { at: number; store: string; user: string | null; action: string; detail: string }
 
 export type ReportKind = 'part_delay' | 'part_arrived' | 'walk_in' | 'cancellation' | 'no_show' | 'job_overrun' | 'tech_leaves'
+  | 'part_needed' | 'extra_work' | 'job_start' | 'job_done' | 'message'
+
+export interface Notice {
+  id: number; at: number; clock: number; to: string; kind: string; title: string; text: string; job_ids: string[]
+  by: string | null; by_tech: string | null; action: 'approve_extra' | 'acknowledge' | null; data: Record<string, unknown>
+  handled_by: string | null; handled_at: number | null; resolution: 'approved' | 'declined' | 'done' | null; read: boolean
+}
+export interface Notices { items: Notice[]; unread: number }
+export interface LinkInfo { kind: 'invite' | 'reset'; store: string; role: Role | null; role_label: string | null; email: string | null; bay?: string | null; name?: string }
+export interface Invite { id: string; role: Role; role_label: string; tech_id: string | null; email: string | null; created_by: string | null; expires: number; path?: string }
 
 export interface PlanNumbers { expected_late: number; p_all_on_time: number; blocked_hours: number }
 export interface PlanPreview { changes: string[]; before: PlanNumbers; after: PlanNumbers }

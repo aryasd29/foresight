@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "backend"
 LIMIT_MB = 20
-NEVER = re.compile(r"(^|/)\.env$|\.env\.judges$|backend/data/(state|users|audit|stores)|node_modules/|\.venv/|__pycache__/")
+NEVER = re.compile(r"(^|/)\.env$|\.env\.judges$|backend/data/(state|users|audit|stores|links|secret|foresight\.db)|node_modules/|\.venv/|__pycache__/")
 
 
 def stop(msg: str) -> None:

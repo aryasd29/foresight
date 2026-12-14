@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api/client'
-import type { ChatMessage, Compare, LaneState, PendingAction, ReportKind } from '../types'
+import type { ChatMessage, Compare, LaneState, Notice, Notices, PendingAction, ReportKind } from '../types'
 
 export type Panel =
   | null
@@ -12,6 +12,7 @@ export type Panel =
   | { kind: 'optimise' }
   | { kind: 'help' }
   | { kind: 'search' }
+  | { kind: 'password' }
 
 interface LaneContextValue {
   state: LaneState | null
@@ -41,6 +42,22 @@ interface LaneContextValue {
   openCompare: () => void
   theme: 'light' | 'dark'
   toggleTheme: () => void
+  /** notifications for the signed-in person, newest first */
+  notices: Notices
+  /** the newest notification that arrived while the app was open, shown as a pop-up until dismissed */
+  alert: Notice | null
+  dismissAlert: () => void
+  readNotices: (ids?: number[]) => void
+  handleNotice: (n: Notice, resolution: 'approved' | 'declined' | 'done') => void
+  /** whether live updates are reaching this screen */
+  live: 'connecting' | 'live' | 'offline'
+}
+
+function desktopAlert(fresh: Notice[]) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted' || !document.hidden) return
+  for (const n of fresh.slice(0, 3)) {
+    try { new Notification(n.title, { body: n.text, tag: `foresight-${n.id}` }) } catch { /* some browsers only allow this from a service worker */ }
+  }
 }
 
 const Ctx = createContext<LaneContextValue | null>(null)
@@ -84,6 +101,60 @@ export function LaneProvider({ children }: { children: ReactNode }) {
   const conversation = useRef<string | null>(null)
 
   const put = useCallback((s: LaneState) => { latest.current = s; setState(s) }, [])
+  const [notices, setNotices] = useState<Notices>({ items: [], unread: 0 })
+  const [alert, setAlert] = useState<Notice | null>(null)
+  const [live, setLive] = useState<'connecting' | 'live' | 'offline'>('connecting')
+  const seen = useRef<Set<number> | null>(null)
+  const inFlight = useRef(false)
+
+  const takeNotices = useCallback((n: Notices) => {
+    setNotices(n)
+    const known = seen.current
+    const fresh = known ? n.items.filter(x => !known.has(x.id) && !x.read) : []
+    seen.current = new Set(n.items.map(x => x.id))
+    if (fresh.length) { setAlert(fresh[0]); desktopAlert(fresh) }
+    // the pop-up follows its notification, e.g. once another manager has dealt with it
+    else setAlert(a => (a ? n.items.find(x => x.id === a.id) ?? a : a))
+  }, [])
+  const pullNotices = useCallback(() => { api.notifications().then(takeNotices).catch(() => { /* the stream will try again */ }) }, [takeNotices])
+  const pullState = useCallback(() => {
+    // an action in flight returns the newest day itself
+    if (!inFlight.current) api.state().then(put).catch(() => { /* shown by the stream's status */ })
+  }, [put])
+
+  // Live updates: the server sends a message whenever the store's day or this person's notifications change.
+  useEffect(() => {
+    let es: EventSource | null = null
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let closed = false
+    const connect = () => {
+      es = new EventSource('/api/stream')
+      es.onopen = () => setLive('live')
+      es.onmessage = ev => {
+        setLive('live')
+        try {
+          const d = JSON.parse(ev.data) as { version: number; unread: number }
+          if (latest.current && d.version !== latest.current.version) pullState()
+        } catch { /* a malformed message: the next one will do */ }
+        pullNotices()
+      }
+      es.addEventListener('signout', () => { es?.close(); api.state().catch(() => { /* a 401 shows the sign-in page */ }) })
+      es.addEventListener('account', () => { es?.close(); window.location.reload() })
+      es.onerror = () => {
+        setLive('offline')
+        // the browser retries by itself unless the server refused the connection outright
+        if (es?.readyState === EventSource.CLOSED && !closed) {
+          retry = setTimeout(() => { api.state().then(s => { put(s); connect() }).catch(() => { /* a 401 shows the sign-in page */ }) }, 5000)
+        }
+      }
+    }
+    connect()
+    return () => { closed = true; es?.close(); if (retry) clearTimeout(retry) }
+  }, [pullNotices, pullState, put])
+
+  const readNotices = useCallback((ids?: number[]) => {
+    api.readNotifications(ids).then(takeNotices).catch(() => { /* not worth interrupting anyone for */ })
+  }, [takeNotices])
 
   const load = useCallback(() => {
     setBootError(null)
@@ -99,7 +170,7 @@ export function LaneProvider({ children }: { children: ReactNode }) {
   }, [toast])
 
   const run = useCallback<LaneContextValue['run']>((label, action, done) => {
-    setBusy(label); setError(null)
+    setBusy(label); setError(null); inFlight.current = true
     const before = latest.current?.kpis
     action()
       .then(s => {
@@ -108,9 +179,26 @@ export function LaneProvider({ children }: { children: ReactNode }) {
         setPanel(p => (p?.kind === 'report' || p?.kind === 'optimise' ? null : p))
         if (done) setToast(before && s.kpis.scheduled ? `${done}: ${changeSummary(before, s.kpis)}.` : `${done}.`)
       })
-      .catch(e => setError(e.message))
-      .finally(() => setBusy(null))
+      .catch(e => {
+        setError(e.message)
+        // the screen may have been out of date (someone else changed the day): show the day as it is now
+        api.state().then(put).catch(() => { /* keep what we have */ })
+      })
+      .finally(() => { setBusy(null); inFlight.current = false })
   }, [put])
+
+  const handleNotice = useCallback((n: Notice, resolution: 'approved' | 'declined' | 'done') => {
+    setBusy(resolution === 'approved' ? 'Adding the extra work' : 'Saving'); setError(null); inFlight.current = true
+    api.handleNotification(n.id, resolution)
+      .then(r => {
+        put(r.state); takeNotices(r.notifications)
+        setToast(resolution === 'approved' ? 'Extra work added to the plan. The technician has been told.'
+          : resolution === 'declined' ? 'Noted. The technician has been told the customer said no.'
+            : 'Marked as dealt with. The technician has been told.')
+      })
+      .catch(e => { setError(e.message); pullNotices() })
+      .finally(() => { setBusy(null); inFlight.current = false })
+  }, [put, takeNotices, pullNotices])
 
   const ask = useCallback((question: string) => {
     setPanel({ kind: 'chat' })
@@ -160,7 +248,9 @@ export function LaneProvider({ children }: { children: ReactNode }) {
   const value = useMemo<LaneContextValue>(() => ({
     state, bootError, retry: load, busy, error, clearError: () => setError(null), toast, clearToast: () => setToast(null), setToast, run,
     panel, open: setPanel, close: () => setPanel(null), chat, asking, ask, decide, newChat, llm, compare, openCompare, theme, toggleTheme,
-  }), [state, bootError, load, busy, error, toast, run, panel, chat, asking, ask, decide, newChat, llm, compare, openCompare, theme, toggleTheme])
+    notices, alert, dismissAlert: () => setAlert(null), readNotices, handleNotice, live,
+  }), [state, bootError, load, busy, error, toast, run, panel, chat, asking, ask, decide, newChat, llm, compare, openCompare, theme, toggleTheme,
+    notices, alert, readNotices, handleNotice, live])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
