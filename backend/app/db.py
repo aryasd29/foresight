@@ -159,6 +159,22 @@ def _to_sqlite(sql: str) -> str:
     return re.sub(r"\s+FOR UPDATE\b", "", sql, flags=re.IGNORECASE)
 
 
+class DatabaseUnreachable(RuntimeError):
+    """The database in DATABASE_URL can't be reached or refused the sign-in."""
+
+
+def _without_secrets(text: str, url: str = "") -> str:
+    """An error message that is safe to show: no password, no full connection string."""
+    if url:
+        text = text.replace(url, "<DATABASE_URL>")
+        m = re.match(r"\w+://[^:/@]*:([^@]*)@", url)
+        if m and m.group(1):
+            text = text.replace(m.group(1), "***")
+    text = re.sub(r"(password\s*=\s*)\S+", r"\1***", text, flags=re.IGNORECASE)
+    text = re.sub(r"://([^:/@\s]+):[^@\s]+@", r"://\1:***@", text)
+    return " ".join(text.split())[:400]
+
+
 class Conn:
     """A connection inside a transaction (or for one statement). Takes the SQLite-flavoured SQL used across
     the app and runs it on whichever database this is."""
@@ -327,6 +343,11 @@ class PostgresDatabase(Database):
         host = url.split("@")[-1].split("/")[0].split(":")[0] if "@" in url else ""
         self.label = f"Postgres at {host}" if host else "Postgres"  # never the password
         self.path = None
+        # try once first: a pool would keep retrying quietly and give up after 20 s with no reason
+        try:
+            psycopg.connect(url, connect_timeout=10, prepare_threshold=None).close()
+        except psycopg.Error as e:
+            raise DatabaseUnreachable(f"Can't connect to {self.label}: {_without_secrets(str(e), url)}") from None
         self.pool = ConnectionPool(
             url, min_size=0, max_size=max_size or int(os.environ.get("FORESIGHT_DB_POOL", "4")),
             kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
