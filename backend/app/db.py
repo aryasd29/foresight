@@ -163,15 +163,41 @@ class DatabaseUnreachable(RuntimeError):
     """The database in DATABASE_URL can't be reached or refused the sign-in."""
 
 
+def _userinfo(url: str) -> tuple[str, str, str, str]:
+    """Split a connection URL as people paste it: (scheme, user, password, rest). The password ends at the
+    LAST @, so a password containing @, : or / still comes out whole."""
+    scheme, sep, rest = url.partition("://")
+    if not sep or "@" not in rest:
+        return url, "", "", ""
+    info, _, after = rest.rpartition("@")
+    user, _, password = info.partition(":")
+    return scheme + "://", user, password, after
+
+
+def _normalise_url(url: str) -> str:
+    """Percent-encode the user and password, so a password with @, # or / works as pasted."""
+    from urllib.parse import quote, unquote
+    scheme, user, password, after = _userinfo(url)
+    if not after:
+        return url
+    return f"{scheme}{quote(unquote(user), safe='')}:{quote(unquote(password), safe='')}@{after}"
+
+
 def _without_secrets(text: str, url: str = "") -> str:
-    """An error message that is safe to show: no password, no full connection string."""
+    """An error message that is safe to show: no password (or any piece of it), no full connection string."""
+    from urllib.parse import quote, unquote
     if url:
-        text = text.replace(url, "<DATABASE_URL>")
-        m = re.match(r"\w+://[^:/@]*:([^@]*)@", url)
-        if m and m.group(1):
-            text = text.replace(m.group(1), "***")
+        _, user, password, after = _userinfo(url)
+        secrets_ = {url, _normalise_url(url)}
+        if password:
+            plain = unquote(password)
+            secrets_ |= {password, plain, quote(plain, safe="")}
+            secrets_ |= {piece for piece in plain.replace(":", "@").replace("/", "@").split("@") if len(piece) >= 3}
+        for secret in sorted(secrets_, key=len, reverse=True):
+            if secret:
+                text = text.replace(secret, "***")
     text = re.sub(r"(password\s*=\s*)\S+", r"\1***", text, flags=re.IGNORECASE)
-    text = re.sub(r"://([^:/@\s]+):[^@\s]+@", r"://\1:***@", text)
+    text = re.sub(r"://[^\s]*@", "://***@", text)
     return " ".join(text.split())[:400]
 
 
@@ -340,14 +366,16 @@ class PostgresDatabase(Database):
 
         self.psycopg = psycopg
         self.duplicate_errors = (psycopg.errors.IntegrityError,)
-        host = url.split("@")[-1].split("/")[0].split(":")[0] if "@" in url else ""
+        raw_url, url = url, _normalise_url(url)
+        host = _userinfo(url)[3].split("/")[0].split(":")[0]
         self.label = f"Postgres at {host}" if host else "Postgres"  # never the password
         self.path = None
         # try once first: a pool would keep retrying quietly and give up after 20 s with no reason
         try:
             psycopg.connect(url, connect_timeout=10, prepare_threshold=None).close()
         except psycopg.Error as e:
-            raise DatabaseUnreachable(f"Can't connect to {self.label}: {_without_secrets(str(e), url)}") from None
+            raise DatabaseUnreachable(
+                f"Can't connect to {self.label}: {_without_secrets(_without_secrets(str(e), raw_url), url)}") from None
         self.pool = ConnectionPool(
             url, min_size=0, max_size=max_size or int(os.environ.get("FORESIGHT_DB_POOL", "4")),
             kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
