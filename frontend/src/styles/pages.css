@@ -36,6 +36,40 @@
 .shop-missing { color: var(--watch); }
 .shop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
 
+/* People: one line per person, grouped by what they do */
+.page-head-row { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--s3) var(--s5); }
+.page-head-row > div { display: grid; gap: 4px; }
+.people-group + .people-group { border-top: 1px solid var(--line); }
+.people-group { padding: 18px 24px 8px; }
+.people-group > h2 { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: 4px; font-size: 1.0625rem; font-weight: 600; letter-spacing: 0.01em; }
+.people-group > h2 span { font-family: var(--font-body); font-size: var(--text-xs); font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.people-none { padding: 10px 0 14px; font-size: var(--text-sm); color: var(--muted); }
+.person { display: grid; grid-template-columns: minmax(0, 1fr) 130px 120px; align-items: center; gap: 4px var(--s4); min-height: 56px; padding: 8px 0; }
+.person + .person { border-top: 1px solid var(--line); }
+.person-who { display: grid; gap: 1px; min-width: 0; }
+.person-who b { font-weight: 600; } .person-who b .muted { font-weight: 400; }
+.person-who > span { font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
+.person-status { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); color: var(--ink-2); white-space: nowrap; }
+.person-act { text-align: right; }
+@container (max-width: 640px) {
+  .people.card { padding: 0; }
+  .people-group { padding: 16px 16px 6px; }
+  .person { grid-template-columns: minmax(0, 1fr) auto; }
+  .person-status { grid-column: 1; grid-row: 2; font-size: var(--text-xs); }
+  .person-act { grid-column: 2; grid-row: 1 / span 2; }
+}
+.person-more { display: grid; font-size: var(--text-sm); border-top: 1px solid var(--line); padding-top: var(--s2); }
+.person-more div { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 40px; }
+.person-more span { color: var(--muted); }
+.role-picks { display: grid; gap: var(--s2); border: 0; padding: 0; margin: 0; min-width: 0; }
+.role-picks legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-sm); color: var(--muted); }
+.role-pick { display: flex; align-items: center; gap: var(--s3); padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-md); cursor: pointer; }
+.role-pick:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.role-pick:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+input[type="radio"]:not([type="checkbox"]):not([type="file"]) { width: 18px; height: 18px; min-height: 0; padding: 0; flex: none; accent-color: var(--accent); }
+.role-pick > span { display: grid; }
+.role-pick > span > span { font-size: var(--text-xs); color: var(--muted); }
+
 /* Setup: three ways to start a day */
 .starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: var(--s4); align-items: start; }
 .start { display: grid; gap: var(--s2); align-content: start; padding: 22px 24px; text-align: left; background: var(--surface); border: 1px solid var(--card-line); border-radius: var(--r-lg); color: var(--ink); transition: border-color 0.15s; }

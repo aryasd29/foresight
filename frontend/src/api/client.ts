@@ -1,4 +1,4 @@
-import type { AuditRow, ChatReply, Compare, DemoAccount, Explanation, Health, Invite, LaneState, Learned, LinkInfo, LiveConfig, Me, Notices, PlanPreview, PendingAction, Pulse, Session, Store, WorkshopSummary } from '../types'
+import type { AuditRow, ChatReply, Compare, DemoAccount, Explanation, Health, Invite, LaneState, Learned, LinkInfo, LiveConfig, Me, Notices, PlanPreview, PendingAction, Pulse, Session, Store, Technician, WorkshopSummary } from '../types'
 
 /** Called when the server says the session has ended, so the app can show the sign-in page. */
 let onSignedOut: (() => void) | null = null
@@ -83,7 +83,10 @@ export const api = {
   workshops: () => call<WorkshopSummary[]>('/workshops'),
   addWorkshop: (name: string, start: 'sample' | 'empty') => call<Store>('/workshops', json('POST', { name, start })),
   closeWorkshop: (id: string) => call<{ ok: boolean }>(`/workshops/${id}`, { method: 'DELETE' }),
-  renameStore: (name: string) => call<Session>('/store', json('PATCH', { name })),
+  /** `at`: the workshop to rename, which need not be the open one */
+  renameStore: (name: string, at: string) => call<Session>('/store', json('PATCH', { name }), at),
+  /** another workshop's technicians, for moving someone there */
+  techniciansAt: (id: string) => call<LaneState>('/state', undefined, id).then((s): Technician[] => s.technicians),
   users: () => call<Me[]>('/users'),
   addUser: (u: Record<string, unknown>) => call<Me>('/users', json('POST', u)),
   updateUser: (id: string, u: Record<string, unknown>) => call<Me>(`/users/${id}`, json('PATCH', u)),

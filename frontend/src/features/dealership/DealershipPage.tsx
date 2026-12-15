@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api/client'
+import { Dialog } from '../../components/ui/Overlay'
 import { fmt, pct } from '../../lib/format'
 import { useAuth } from '../../state/AuthContext'
 import { useLoadedLane } from '../../state/LaneContext'
@@ -18,6 +19,8 @@ export function DealershipPage() {
   const [busy, setBusy] = useState(false)
   const [sure, setSure] = useState<string | null>(null)
   const [form, setForm] = useState<{ name: string; start: 'sample' | 'empty' }>({ name: '', start: 'sample' })
+  const [renaming, setRenaming] = useState<WorkshopSummary | null>(null)
+  const stopRenaming = useCallback(() => setRenaming(null), [])
   const here = session!.store.id
 
   const load = useCallback(() => {
@@ -76,6 +79,7 @@ export function DealershipPage() {
             <div className="shop-actions">
               <button className="btn btn-primary" disabled={busy} onClick={() => go(w.id, '/')}>Open<span className="sr-only"> {w.name}</span></button>
               <button className="btn" disabled={busy} onClick={() => go(w.id, '/people')}>People<span className="sr-only"> at {w.name}</span></button>
+              {!w.demo && <button className="link-btn" disabled={busy} onClick={() => setRenaming(w)}>Rename<span className="sr-only"> {w.name}</span></button>}
               {/* only a workshop nobody works in can close, and the demo ones stay for the walkthrough */}
               {!w.demo && w.people === 0 && shops.length > 1 && (sure === w.id
                 ? <button className="link-btn danger" disabled={busy} onClick={() => closeShop(w)}>Confirm close</button>
@@ -101,6 +105,34 @@ export function DealershipPage() {
           <div className="form-actions"><button className="btn btn-primary" disabled={busy || form.name.trim().length < 2}>Add workshop</button></div>
         </div>
       </form>
+      {renaming && <RenameDialog shop={renaming} onClose={stopRenaming} onRenamed={async name => {
+        adopt(await api.me())  // its name is also in the bar at the top
+        setRenaming(null); setToast(`Renamed to ${name}`); load()
+      }} />}
     </div>
+  )
+}
+
+function RenameDialog({ shop, onRenamed, onClose }: { shop: WorkshopSummary; onRenamed: (name: string) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(shop.name)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const save = () => {
+    setBusy(true); setError(null)
+    api.renameStore(name.trim(), shop.id).then(() => onRenamed(name.trim())).catch(e => setError(e.message)).finally(() => setBusy(false))
+  }
+  return (
+    <Dialog title={`Rename ${shop.name}`} onClose={onClose}>
+      <form className="form" onSubmit={e => { e.preventDefault(); save() }}>
+        <div className="field"><label htmlFor="r-name">New name</label>
+          <input id="r-name" required minLength={2} maxLength={60} value={name} onChange={e => setName(e.target.value)} />
+          <span className="form-note">Everyone who works there sees the new name.</span></div>
+        {error && <p className="inline-error" role="alert">{error}</p>}
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" disabled={busy || name.trim() === shop.name || name.trim().length < 2}>Rename</button>
+        </div>
+      </form>
+    </Dialog>
   )
 }
