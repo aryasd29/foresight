@@ -321,6 +321,16 @@ def test_apply_and_conversations_work_across_server_copies(db):
     assert two.conversations.get(cid, SANA).id != cid, "someone else can't pick up Neha's conversation"
 
 
+def test_the_backup_model_is_ready_with_only_an_api_key():
+    """As on the hosted site, where the key is the only assistant setting."""
+    s = AISettings.from_env({"FORESIGHT_AI_API_KEY": "k"})
+    assert (s.model, s.fallback_model) == ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
+    assert AISettings.from_env({"FORESIGHT_AI_PRESET": "groq"}).fallback_model == "openai/gpt-oss-20b"
+    assert AISettings.from_env({"FORESIGHT_AI_PRESET": "ollama"}).fallback_model is None
+    assert AISettings.from_env({"FORESIGHT_AI_BASE_URL": "http://localhost:1234/v1"}).fallback_model is None
+    assert AISettings.from_env({"FORESIGHT_AI_FALLBACK_MODEL": ""}).fallback_model is None
+
+
 def test_provider_caps_each_call_to_the_time_left():
     import time
     seen = []
