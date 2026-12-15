@@ -43,7 +43,15 @@ class LLMProvider(Protocol):
     name: str
     model: str
 
-    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> ModelTurn: ...
+    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]],
+             deadline: float | None = None) -> ModelTurn:
+        """`deadline` is a time.monotonic() value: the answer must be back by then, or ModelUnavailable."""
+        ...
+
+
+TOO_SLOW = "The language model took too long to answer."
+# below this, a model call isn't worth starting: it would only be cut off
+MIN_CALL_S = 2.0
 
 
 class UnavailableProvider:
@@ -55,7 +63,7 @@ class UnavailableProvider:
     def __init__(self, reason: str = "No language model is configured."):
         self.reason = reason
 
-    def chat(self, messages, tools):
+    def chat(self, messages, tools, deadline=None):
         raise ModelUnavailable(self.reason)
 
 
@@ -86,7 +94,17 @@ class OpenAICompatibleProvider:
         self.model = settings.model
         self._client = client or httpx.Client(timeout=settings.timeout_s)
 
-    def _post(self, model: str, messages, tools) -> httpx.Response:
+    def _time_left(self, deadline: float | None) -> float:
+        """Seconds this call may take: the usual timeout, or less when the answer's time budget is nearly used up."""
+        if deadline is None:
+            return self.settings.timeout_s
+        left = deadline - time.monotonic()
+        if left < MIN_CALL_S:
+            raise ModelUnavailable(TOO_SLOW)
+        return min(self.settings.timeout_s, left)
+
+    def _post(self, model: str, messages, tools, deadline: float | None = None) -> httpx.Response:
+        timeout = self._time_left(deadline)
         payload: dict[str, Any] = {"model": model, "messages": messages, "temperature": self.settings.temperature}
         if tools:
             payload["tools"] = tools
@@ -99,9 +117,9 @@ class OpenAICompatibleProvider:
         url = f"{self.settings.base_url}/chat/completions"
         body = json.dumps(payload, separators=(",", ":"), default=str)
         try:
-            return self._client.post(url, content=body, headers=headers)
+            return self._client.post(url, content=body, headers=headers, timeout=timeout)
         except httpx.TimeoutException as e:
-            raise ModelUnavailable("The language model took too long to answer.") from e
+            raise ModelUnavailable(TOO_SLOW) from e
         except httpx.HTTPError as e:
             raise ModelUnavailable(f"Could not reach the language model at {self.settings.base_url}.") from e
 
@@ -112,18 +130,20 @@ class OpenAICompatibleProvider:
         except ValueError:
             return 2.0
 
-    def chat(self, messages, tools):
-        res = self._post(self.model, messages, tools)
+    def chat(self, messages, tools, deadline=None):
+        res = self._post(self.model, messages, tools, deadline)
         if res.status_code == 429:
-            # a short wait usually clears a per-minute limit; otherwise use the smaller model, which has its own limit
+            # a short wait usually clears a per-minute limit; otherwise use the smaller model, which has its own limit.
+            # Only wait if there is still time to ask again afterwards.
             wait = self._retry_after(res)
-            if wait <= self.settings.max_retry_wait_s:
+            room = float("inf") if deadline is None else deadline - time.monotonic() - MIN_CALL_S
+            if wait <= min(self.settings.max_retry_wait_s, room):
                 log.info("rate-limited; waiting %.1fs", wait)
                 self._sleep(wait)
-                res = self._post(self.model, messages, tools)
+                res = self._post(self.model, messages, tools, deadline)
             if res.status_code == 429 and self.settings.fallback_model and self.settings.fallback_model != self.model:
                 log.info("rate-limited; using %s for this step", self.settings.fallback_model)
-                res = self._post(self.settings.fallback_model, messages, tools)
+                res = self._post(self.settings.fallback_model, messages, tools, deadline)
         if res.status_code == 429:
             raise ModelUnavailable("The language model's free-tier limit is used up for this minute. Wait about a minute and ask again.")
         if res.status_code in (401, 403):
