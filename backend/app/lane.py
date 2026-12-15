@@ -188,6 +188,8 @@ class Lane:
 
     # ------------------------------------------------------------------ setup
     def load_sample(self) -> None:
+        """The demo day, exactly as it first opens: automatic fixes are on again too."""
+        self.autopilot = True
         techs = read_technicians((DATA_DIR / "technicians.csv").read_text())
         jobs, assigned = read_bookings((DATA_DIR / "bookings.csv").read_text(), {t.id for t in techs})
         self.load(techs, jobs, assigned, label="sample day")

@@ -10,6 +10,7 @@ os.environ["FORESIGHT_DEMO_LOGIN"] = "1"
 os.environ["FORESIGHT_DEMO_PASSWORD"] = "test-password-123"
 os.environ["FORESIGHT_SECRET_KEY"] = "test-secret"
 os.environ["FORESIGHT_AI_PROVIDER"] = "none"
+os.environ["FORESIGHT_SIGNUPS_PER_HOUR"] = os.environ["FORESIGHT_QUESTIONS_PER_10_MIN"] = "1000"  # test_limits.py lowers these
 for k in ("DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY"):
     os.environ.pop(k, None)
 

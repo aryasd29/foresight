@@ -85,7 +85,7 @@ On your own computer everything is kept in one SQLite database, `backend/data/fo
 | `notices` | Every notification and how it was answered |
 | `audit` | Sign-ins, refused requests and account changes |
 | `ended_sessions` | Sign-ins that were signed out (or replaced by a new sign-in) before they expired, so they stay ended after a restart |
-| `sign_in_failures` | Recent wrong passwords, for the five-tries pause |
+| `sign_in_failures` | Recent wrong passwords, new workshops and assistant questions, counted for the limits below (kept for a day) |
 | `conversations`, `pending_actions` | The assistant's conversations and the **Apply** buttons it offered |
 
 Each change is saved in one transaction: the day, its new activity rows and its notifications are written together, or not at all. If a change fails halfway, the server reads the day again, so it never keeps half a change in memory. On Postgres the whole change is one transaction that starts by locking that workshop's row: when two people act at the same moment through different server copies, the second waits a moment and builds on the first, and nothing is lost. Every request checks that number in `days` and reads the day again if another copy has saved a newer one. Loading a new day keeps the old day's activity and notifications in the database. Earlier versions kept JSON files in the data folder; on its first start Foresight copies them into the database once and leaves the files as they were.
@@ -97,7 +97,7 @@ Each change is saved in one transaction: the day, its new activity rows and its 
 - **Forgotten passwords:** an admin makes a one-time reset link (24 hours). Using it signs that person out everywhere else.
 - **Change password:** from the account menu. Other devices are signed out; this one carries on.
 - **One person per browser:** as on any website, every tab of a browser shares one sign-in. Signing out in one tab signs out all of them at once; signing in as someone else ends the previous session, and any other open tab says so and moves to the new account instead of carrying on as the old one. To show two people side by side on one computer, use a normal window and a private window, or two devices.
-- **Safety:** passwords are hashed (PBKDF2), links are stored only as hashes, five wrong passwords pause sign-in for that email for 10 minutes, sign-ins survive a server restart, and signing out ends that session for good.
+- **Safety:** passwords are hashed (PBKDF2), links are stored only as hashes, five wrong passwords pause sign-in for that email for 10 minutes, one visitor can create at most 5 workshops an hour and ask the assistant at most 30 questions in 10 minutes (`FORESIGHT_SIGNUPS_PER_HOUR`, `FORESIGHT_QUESTIONS_PER_10_MIN`), sign-ins survive a server restart, and signing out ends that session for good.
 
 ---
 
@@ -188,7 +188,7 @@ This gives you a public https address that works on any laptop or phone. Both fr
    The pooler address in `DATABASE_URL` (`aws-0-<region>.pooler.supabase.com`) shows which region a project is in. Before deploying, open **Environment Variables** and add `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and, for the assistant, `FORESIGHT_AI_API_KEY`. Optional: `FORESIGHT_DEMO_PASSWORD`.
 4. Deploy. The first request creates the tables and the demo accounts. Open the address on two laptops, sign in as two people, and watch one person's change appear on the other's screen.
 
-Notes: Vercel's free plan is for personal, non-commercial projects. A Supabase project with no visits for a week is paused; open its dashboard and press **Restore**. Live updates without Supabase still work: leave out the two `SUPABASE_` settings and screens check every four seconds instead. `FORESIGHT_LIVE` (`sse`, `supabase` or `poll`) picks the method by hand. On Vercel, session cookies are sent only over https by default.
+Notes: Vercel's free plan is for personal, non-commercial projects. Supabase pauses a free project that goes unused for a week; Vercel calls `/api/keep-awake` once a day (`crons` in `vercel.json`) so that doesn't happen. If it ever does, open the Supabase dashboard and press **Restore**. Live updates without Supabase still work: leave out the two `SUPABASE_` settings and screens check every four seconds instead. `FORESIGHT_LIVE` (`sse`, `supabase` or `poll`) picks the method by hand. On Vercel, session cookies are sent only over https by default.
 
 ### Switching on the language model
 
@@ -227,7 +227,7 @@ The sign-in page has one-click buttons for these while `FORESIGHT_DEMO_LOGIN=1`.
 
 ## A five-minute demo
 
-Start from the sample day: **Setup** → **Load sample day**. It resets the workshop clock to 8:00 AM.
+Start from the sample day: **Setup** → **Load sample day**. It resets the workshop clock to 8:00 AM and turns **Fix problems automatically** back on.
 
 1. Sign in as **Neha**. Today shows 3 of 14 cars at risk. Select the **Creta**: its technician is slow on brake jobs and its supplier is often late.
 2. Press **Optimise today's plan**. The preview shows what would change (including backup pads for the Creta from the sister store) and the before and after numbers. Press **Apply this plan**.
@@ -247,7 +247,7 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 cd backend && python -m pytest -q
 ```
 
-112 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
+121 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
 
 - learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
 - a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;
@@ -257,8 +257,9 @@ cd backend && python -m pytest -q
 - a new workshop is separate from the others, invite links work once (and only for their email), reset links and password changes sign out other sessions, five wrong passwords pause sign-in, a browser is signed in as one person at a time, signing out lasts through a restart, and demo sign-in opens only the demo accounts;
 - every endpoint needs sign-in, passwords are hashed, tampered or foreign session tokens are refused, a viewer can't change anything, a technician can only report on their own bay, stores can't see each other, admins manage accounts, refusals are audited, and the optimiser preview changes nothing;
 - live updates pick the right method from the settings, a saved change sends Supabase only that something changed, on a channel per workshop that can't be guessed, and Supabase being down never stops a change;
-- the assistant uses live data, keeps context across turns, never changes the plan during a what-if, handles unknown cars, bad arguments, runaway tool loops and rate limits, keeps every answer inside its time budget (each model call capped to the time left, no wait or new tool once it is used up), falls back honestly without a model, gives each role only its tools, and that **Apply** works only for a manager in the same store, only once, and refuses a suggestion that is no longer valid; its conversations and **Apply** buttons work whichever server copy receives the request.
-- impossible times, unusable characters and broken files are refused with a clear message, and can never stop a day from opening
+- the assistant uses live data, keeps context across turns, never changes the plan during a what-if, handles unknown cars, bad arguments, runaway tool loops and rate limits, keeps every answer inside its time budget (each model call capped to the time left, no wait or new tool once it is used up), falls back honestly without a model, gives each role only its tools, and that **Apply** works only for a manager in the same store, only once, and refuses a suggestion that is no longer valid; its conversations and **Apply** buttons work whichever server copy receives the request;
+- impossible times, unusable characters and broken files are refused with a clear message, and can never stop a day from opening;
+- one visitor can't create workshop after workshop or use up the assistant, and the sample day puts everything back as it first was.
 
 The web app is type-checked by `npm run build` (`tsc -b` runs first).
 
@@ -299,6 +300,7 @@ Interactive documentation is at http://localhost:8000/docs. The main routes:
 | POST | `/api/auth/login`, `/api/auth/logout`; GET `/api/auth/me` | anyone | Sign in and out |
 | POST | `/api/auth/signup`, `/api/auth/join`, `/api/auth/reset`; GET `/api/auth/link/{code}` | anyone | Create a workshop, join with an invite, set a password with a reset link |
 | POST | `/api/auth/password` | signed in | Change your own password |
+| GET | `/api/keep-awake` | anyone | Vercel's daily call, which stops Supabase pausing the free project |
 | GET | `/api/live`, `/api/pulse`; `/api/stream` | all roles | How this screen hears about changes, what changed, and the live connection used on one server |
 | GET | `/api/notifications`; POST `/api/notifications/read` | all roles | Your notifications, and marking them read |
 | POST | `/api/notifications/{id}/handle` | manager, admin | Answer a report: customer said yes or no, or dealt with |
@@ -317,7 +319,7 @@ Interactive documentation is at http://localhost:8000/docs. The main routes:
 - **One bay per technician.** Shared lifts and jobs split between technicians would need shared-resource constraints.
 - **Notifications stay inside Foresight.** They reach anyone with Foresight open (and the browser's own alerts), not email or SMS. Invite and reset links are copied and sent by the admin, because the prototype has no email service.
 - **The workshop clock is simulated.** Technicians' Start and Finished buttons move cars on, but the clock itself still moves with **+15 min** and **+1 hr**; following the real time of day is the next step.
-- **The free hosting sleeps.** After a quiet spell, Vercel starts a fresh server copy on the next click, which adds a second or two; a Supabase project unused for a week is paused until restored from its dashboard.
+- **The free hosting sleeps.** After a quiet spell, Vercel starts a fresh server copy on the next click, which adds a second or two.
 - **Each change waits for the one before it.** Changes to one workshop's day are made one at a time, which is right for a service lane; a group of hundreds of stores would split the day into smaller pieces.
 - **Customer messages are simulated.** They appear in the activity log; sending real SMS needs a messaging provider.
 - **The assistant is only as good as its model.** gpt-oss-120b on Groq handles the tools well; small local models answer more slowly and occasionally pick the wrong tool, which the tool validation catches.

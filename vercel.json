@@ -13,6 +13,12 @@
       "excludeFiles": "{frontend/**,docs/**,demo/**,submission/**,backend/tests/**,backend/.venv/**,backend/data/foresight.db*,backend/data/secret.key,backend/.env,**/__pycache__/**,**/.pytest_cache/**,Dockerfile,docker-compose.yml,start.sh,start.bat}"
     }
   },
+  "crons": [
+    {
+      "path": "/api/keep-awake",
+      "schedule": "30 3 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",
