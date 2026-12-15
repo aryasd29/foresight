@@ -17,7 +17,8 @@ const when = (t: number) => new Date(t * 1000).toLocaleString(undefined, { day: 
 /** Admins: who can sign in to this store, what they can do, and a record of who did what. */
 export function PeoplePage() {
   const { state, setToast } = useLoadedLane()
-  const { session } = useAuth()
+  const { session, adopt } = useAuth()
+  const [shopName, setShopName] = useState(session!.store.name)
   const [users, setUsers] = useState<Me[]>([])
   const [log, setLog] = useState<AuditRow[]>([])
   const [form, setForm] = useState(EMPTY)
@@ -60,7 +61,7 @@ export function PeoplePage() {
     <div className="page">
       <header className="page-head">
         <h1>People</h1>
-        <p>Everyone who can sign in to {session!.store.name}.</p>
+        <p>Everyone who can sign in to {session!.store.name}. Each workshop is separate: admins see and manage only their own workshop's people.</p>
       </header>
       {error && <p className="inline-error" role="alert">{error}</p>}
 
@@ -106,6 +107,23 @@ export function PeoplePage() {
           <div className="form-actions"><button className="btn" onClick={() => setMade(null)}>Done</button></div>
         </section>
       )}
+
+      <form className="card form" onSubmit={e => {
+        e.preventDefault()
+        act(async () => { const s = await api.renameStore(shopName); adopt(s); setShopName(s.store.name) }, 'Workshop renamed')
+      }}>
+        <h2>Workshop name</h2>
+        {session!.store.demo ? (
+          <p className="form-note">{session!.store.name} is one of the demo workshops, so it keeps its name. Create your own workshop from the sign-in page to choose a name.</p>
+        ) : (
+          <div className="form form-grid form-top">
+            <div className="field"><label htmlFor="w-name">Name</label>
+              <input id="w-name" required minLength={2} maxLength={60} value={shopName} onChange={e => setShopName(e.target.value)} />
+              <span className="form-note">Everyone in this workshop sees the new name. It must be different from other workshops' names.</span></div>
+            <div className="form-actions"><button className="btn btn-primary" disabled={busy || shopName.trim() === session!.store.name || shopName.trim().length < 2}>Rename</button></div>
+          </div>
+        )}
+      </form>
 
       <form className="card form" onSubmit={e => { e.preventDefault(); invite() }}>
         <h2>Invite someone</h2>

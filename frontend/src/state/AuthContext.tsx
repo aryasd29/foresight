@@ -60,7 +60,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState !== 'visible' || current.current === null) return
       fetch('/api/auth/me', { credentials: 'same-origin' }).then(async res => {
         if (res.status === 401) follow(null)  // signed out; a network hiccup changes nothing
-        else if (res.ok) { const s = await res.json() as Session; follow(s.user.id, s.user.name) }
+        else if (res.ok) {
+          const s = await res.json() as Session
+          follow(s.user.id, s.user.name)
+          // the same person, but the workshop was renamed on another screen: show the new name
+          if (s.user.id === current.current) setSession(prev => (prev && prev.store.name !== s.store.name ? s : prev))
+        }
       }).catch(() => { /* offline for a moment: the live connection reconnects by itself */ })
     }
     channel?.addEventListener('message', onMessage)

@@ -78,6 +78,9 @@ class Lane:
         # so those moves can be undone.
         self.foresight_plan: dict[str, list[str]] = {}
         self.hand_moves: list[str] = []
+        # where today's bookings came from: "sample" (the made-up day every workshop starts with), "empty" or
+        # "upload". The screens use it to say plainly when someone is looking at sample data.
+        self.day_kind = "sample"
         if self.db and self._open_saved_day():
             return
         if start == "empty":
@@ -95,7 +98,8 @@ class Lane:
                     "jobs": [j.model_dump() for j in w.jobs.values()], "plan": w.plan}
         d = {"version": 1, "autopilot": self.autopilot, "world": dump(self.world), "baseline": dump(self.baseline),
              "decisions": self.decisions, "notified": sorted(self.notified), "events": self.events,
-             "foresight_plan": self.foresight_plan, "hand_moves": self.hand_moves, "notice_seq": self.notice_seq}
+             "foresight_plan": self.foresight_plan, "hand_moves": self.hand_moves, "notice_seq": self.notice_seq,
+             "day_kind": self.day_kind}
         if with_rows:
             d["log"] = [e.model_dump() for e in self.log]
             d["notices"] = [n.model_dump() for n in self.notices]
@@ -118,6 +122,9 @@ class Lane:
             self.hand_moves = list(d.get("hand_moves", []))
             self.notices = [Notice(**n) for n in d.get("notices", [])]
             self.notice_seq = d.get("notice_seq", max((n.id for n in self.notices), default=0))
+            # days saved before day_kind existed: the first log entry says which day was loaded
+            self.day_kind = d.get("day_kind") or ("sample" if self.log and self.log[-1].text.startswith("Loaded the sample day")
+                                                  else "upload")
             self.fc = forecast(self.world)
             self.recs = recommend(self.world)
 
@@ -192,13 +199,14 @@ class Lane:
         self.autopilot = True
         techs = read_technicians((DATA_DIR / "technicians.csv").read_text())
         jobs, assigned = read_bookings((DATA_DIR / "bookings.csv").read_text(), {t.id for t in techs})
-        self.load(techs, jobs, assigned, label="sample day")
+        self.load(techs, jobs, assigned, label="sample day", kind="sample")
 
     def load_empty(self, techs: list[Technician] | None = None) -> None:
         techs = techs or read_technicians((DATA_DIR / "technicians.csv").read_text())
-        self.load(techs, [], {}, label="empty day")
+        self.load(techs, [], {}, label="empty day", kind="empty")
 
-    def load(self, techs: list[Technician], jobs: list[Job], assigned: dict[str, str], label: str) -> None:
+    def load(self, techs: list[Technician], jobs: list[Job], assigned: dict[str, str], label: str,
+             kind: str = "upload") -> None:
         with self.lock:
             if not techs:
                 raise LaneError("Add at least one technician.")
@@ -217,6 +225,7 @@ class Lane:
                 plan[t].sort(key=lambda jid: world.jobs[jid].appointment)
             self.world = world
             self.baseline = world.copy()
+            self.day_kind = kind
             # a new day: what the database already holds belongs to the previous one
             self.day_no += 1
             self._logged = 0
@@ -1247,6 +1256,7 @@ class Lane:
                 "events": len(self.events),
                 "version": self.version,
                 "suppliers": sorted(k for k in self.learned.delays if k != SISTER_STORE),
+                "day_kind": self.day_kind,
             }
 
     def _describe_rec(self, r: dict) -> dict:
