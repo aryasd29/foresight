@@ -58,6 +58,7 @@ export const api = {
   cancelInvite: (id: string) => call<{ ok: boolean }>(`/invites/${id}`, { method: 'DELETE' }),
   resetLink: (uid: string) => call<{ path: string; expires: number; name: string }>(`/users/${uid}/reset-link`, json('POST')),
 
+  renameStore: (name: string) => call<Session>('/store', json('PATCH', { name })),
   users: () => call<Me[]>('/users'),
   addUser: (u: Record<string, unknown>) => call<Me>('/users', json('POST', u)),
   updateUser: (id: string, u: Record<string, unknown>) => call<Me>(`/users/${id}`, json('PATCH', u)),
