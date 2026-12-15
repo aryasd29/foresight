@@ -6,7 +6,7 @@ import { Icon } from '../ui/Icon'
 import { Logo } from '../ui/Logo'
 import { AccountMenu } from './AccountMenu'
 import { NotificationsMenu } from './Notifications'
-import { navFor, type NavItem } from './nav'
+import { homeFor, navFor, type NavItem } from './nav'
 
 /** The app bar: the mark, every page, search, the assistant, help and the signed-in person.
  *  On phones and small tablets the pages move into a full-screen menu. */
@@ -42,7 +42,7 @@ export function GlobalNav() {
   return (<>
     <header className={`gnav${menu ? ' gnav-open' : ''}`}>
       <nav className="gnav-inner" aria-label="Main">
-        <NavLink to={me.tech_id ? '/my-day' : '/'} className="gnav-brand" aria-label="Foresight home">
+        <NavLink to={me.tech_id ? '/my-day' : homeFor(can).to} className="gnav-brand" aria-label="Foresight home">
           <Logo size={22} /><span className="wordmark" aria-hidden="true">Foresight</span>
         </NavLink>
         <ul className="gnav-links">{links.map(link)}</ul>

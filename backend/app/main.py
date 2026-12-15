@@ -130,6 +130,11 @@ def acting(lane: Lane, user: User):
     return lane.acting(user.name, user.id, user.tech_id, user.role)
 
 
+def _seen(user: User, lane: Lane) -> dict:
+    """The day as this person may see it: the whole workshop, or for a technician only their own bay."""
+    return lane.state() if user.can("view_all") else lane.bay_state(user.tech_id)
+
+
 def _run(user: User, fn, *args):
     lane = lane_of(user)
     try:
@@ -137,7 +142,7 @@ def _run(user: User, fn, *args):
             fn(*args)
     except (LaneError, CsvError) as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    return lane.state()
+    return _seen(user, lane)
 
 
 def _visitor(request: Request) -> str:
@@ -155,6 +160,7 @@ def _limit(limit: Throttle, key: str, what: str) -> None:
 
 
 view = auth.require("view")
+view_all = auth.require("view_all")
 plan = auth.require("plan")
 setup = auth.require("setup")
 
@@ -345,7 +351,7 @@ def me(user: User = Depends(auth.current_user)):
 # ------------------------------------------------------------------ the lane
 @app.get("/api/state")
 def get_state(user: User = Depends(view)):
-    return lane_of(user).state()
+    return _seen(user, lane_of(user))
 
 
 @app.post("/api/recommendations/{index}/apply")
@@ -404,7 +410,8 @@ def _check_own_report(lane: Lane, user: User, body: EventIn) -> None:
     owner = lane.world.tech_of(body.job_id) if body.job_id else None
     if owner != user.tech_id:
         job = lane.world.jobs.get(body.job_id or "")
-        if job is not None and owner in lane.world.techs:
+        # only for a car that was theirs: anything else would let them look up another bay's cars
+        if job is not None and owner in lane.world.techs and lane.told(user.tech_id, job.id):
             t = lane.world.techs[owner]
             raise HTTPException(status_code=403, detail=f"The {job.car} is in {t.name}'s bay ({t.bay}), not yours, so "
                                                         f"{t.name} or the service manager reports on it.")
@@ -492,7 +499,7 @@ def settings(body: SettingsIn, user: User = Depends(plan)):
         with acting(lane, user):
             lane.set_autopilot(body.autopilot)
             lane._log("Manager", f"Turned automatic fixes {'on' if body.autopilot else 'off'}.")
-    return lane.state()
+    return _seen(user, lane)
 
 
 @app.post("/api/bookings")
@@ -548,7 +555,7 @@ async def upload_day(bookings: UploadFile = File(...), technicians: UploadFile |
             lane.load(techs, jobs, assigned, label=f"uploaded day ({bookings.filename})")
     except (LaneError, CsvError, UnicodeDecodeError) as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    return lane.state()
+    return _seen(user, lane)
 
 
 @app.get("/api/day/template.csv", response_class=PlainTextResponse)
@@ -558,8 +565,9 @@ def template(user: User = Depends(view)):
 
 @app.get("/api/jobs/{job_id}/explain")
 def explain(job_id: str, user: User = Depends(view)):
+    lane = lane_of(user)
     try:
-        return lane_of(user).explain(job_id)
+        return lane.explain(job_id) if user.can("view_all") else lane.bay_explain(job_id, user.tech_id)
     except LaneError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
@@ -573,12 +581,12 @@ def what_if(body: WhatIfIn, user: User = Depends(auth.require("simulate"))):
 
 
 @app.get("/api/compare")
-def compare(user: User = Depends(view)):
+def compare(user: User = Depends(view_all)):
     return lane_of(user).compare()
 
 
 @app.get("/api/learned")
-def learned(user: User = Depends(view)):
+def learned(user: User = Depends(view_all)):
     return lane_of(user).learned_summary()
 
 
@@ -604,7 +612,7 @@ def confirm_action(action_id: str, user: User = Depends(auth.current_user)):
             raise HTTPException(status_code=403, detail=str(e)) from e
         raise HTTPException(status_code=e.status, detail=str(e)) from e
     audit.record(user.store_id, user.name, "applied assistant suggestion", a.summary)
-    return {"action": a.public(), "state": lane.state()}
+    return {"action": a.public(), "state": _seen(user, lane)}
 
 
 @app.post("/api/assistant/actions/{action_id}/reject")

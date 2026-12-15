@@ -56,9 +56,10 @@ class RecNumber(BaseModel):
 _TITLE = re.compile(r"^(mr|mrs|ms|dr)\.?\s*")
 
 
-def resolve_job(lane: Lane, text: str) -> str:
+def resolve_job(lane: Lane, text: str, bay: list[str] | None = None) -> str:
+    """The car someone means. With `bay`, only those cars can be found."""
     t = text.strip().lower()
-    jobs = lane.world.jobs
+    jobs = lane.world.jobs if bay is None else {j: lane.world.jobs[j] for j in bay}
     if t in jobs:
         return t
     hits = []
@@ -68,12 +69,20 @@ def resolve_job(lane: Lane, text: str) -> str:
         name = _TITLE.sub("", j.customer.lower())
         if t in (j.car.lower(), j.ro_number.lower(), j.customer.lower(), name) or j.car.lower() in t or j.ro_number.lower() in t or (name and name in t):
             hits.append(jid)
+    if not hits and bay is not None:
+        raise ToolError(f"No car in this technician's bay matches '{text}'. They can only see their own bay; "
+                        "a service manager can look up other cars.")
     if not hits:
         raise ToolError(f"No car on today's schedule matches '{text}'. Use get_lane_overview to see every car.")
     if len(hits) > 1:
         opts = "; ".join(f"{jobs[j].car} for {jobs[j].customer} ({jobs[j].ro_number})" for j in hits)
         raise ToolError(f"'{text}' matches more than one car: {opts}. Ask the user which one.")
     return hits[0]
+
+
+def _car(ctx: ToolContext, text: str) -> str:
+    """The car someone means, among those they may see."""
+    return resolve_job(ctx.lane, text, None if ctx.sees_all else list(ctx.day()["jobs"]))
 
 
 def resolve_tech(lane: Lane, text: str) -> str:
@@ -130,26 +139,27 @@ def build(actions: PendingActions) -> Registry:
 
     @r.tool("get_lane_overview", "Start here for questions about today. Workshop time, headline numbers and every car with its bay, technician, promised time, likely ready time and chance of being late.", NoArgs)
     def overview(ctx: ToolContext, a):
-        L = ctx.lane
-        k = L.state()["kpis"]
-        cars = sorted((_car_line(L, j, f) for j, f in L.fc["jobs"].items()), key=lambda c: -int(c["chance_late"][:-1]))
-        return {"workshop_time": fmt(L.world.clock), "cars_at_risk_25pct_plus": k["at_risk"], "cars_scheduled": k["scheduled"],
+        L, day = ctx.lane, ctx.day()
+        k = day["kpis"]
+        cars = sorted((_car_line(L, j, f) for j, f in day["forecast"]["jobs"].items()), key=lambda c: -int(c["chance_late"][:-1]))
+        scope = {} if ctx.sees_all else {"scope": "Only this technician's own bay. Every number here is about their cars, not the whole workshop."}
+        return {**scope, "workshop_time": fmt(L.world.clock), "cars_at_risk_25pct_plus": k["at_risk"], "cars_scheduled": k["scheduled"],
                 "expected_late_pickups": round(k["expected_late"], 1), "bay_hours_lost_to_parts": round(k["blocked_hours"], 1),
                 "chance_every_car_on_time": _pct(k["p_all_on_time"]), "autopilot_on": L.autopilot, "cars": cars,
-                "moved_by_hand_since_foresight_planned": [L.world.jobs[j].car for j in L._hand_moved()],
+                "moved_by_hand_since_foresight_planned": [m["car"] for m in day["hand_moves"]],
                 "data": "sample dealership data; risks come from 1,000 simulated days"}
 
     @r.tool("find_car", "Look up a car by model, customer, RO number or plate-like text. Use when the user names a car you haven't looked up yet.", CarArg)
     def find_car(ctx, a: CarArg):
-        jid = resolve_job(ctx.lane, a.car)
+        jid = _car(ctx, a.car)
         ctx.conversation.focus["car"] = ctx.lane.world.jobs[jid].car
         j = ctx.lane.world.jobs[jid]
         return {"job_id": jid, "car": j.car, "customer": j.customer, "ro": j.ro_number, "status": j.status}
 
     @r.tool("explain_car", "Why one car is or isn't at risk: likely and 80%-sure ready times, chance of being late, the reasons, and every decision Foresight made about it today.", CarArg)
     def explain(ctx, a: CarArg):
-        jid = resolve_job(ctx.lane, a.car)
-        e = ctx.lane.explain(jid)
+        jid = _car(ctx, a.car)
+        e = ctx.lane.explain(jid) if ctx.sees_all else ctx.lane.bay_explain(jid, ctx.user.tech_id)
         ctx.conversation.focus["car"] = ctx.lane.world.jobs[jid].car
         for key in ("promised", "p50", "p80"):
             if key in e:
@@ -159,7 +169,7 @@ def build(actions: PendingActions) -> Registry:
         e["likely_ready"], e["ready_80pct_by"] = e.pop("p50", None), e.pop("p80", None)
         return e
 
-    @r.tool("get_recommendations", "The fixes Foresight currently recommends, numbered, each already tested in simulation, with the car's risk before and after.", NoArgs)
+    @r.tool("get_recommendations", "The fixes Foresight currently recommends, numbered, each already tested in simulation, with the car's risk before and after.", NoArgs, "workshop")
     def recs(ctx, a):
         s = ctx.lane.state()
         return {"recommendations": [{"number": i + 1, "what": x["title"], "why": x["why"], "car_risk_now": _pct(x["risk_before"]),
@@ -169,10 +179,9 @@ def build(actions: PendingActions) -> Registry:
 
     @r.tool("get_bay_status", "Each bay: technician, EV certification, shift end, the car being worked on, the queue in order, and expected hours the bay sits blocked waiting for parts.", NoArgs)
     def bays(ctx, a):
-        L = ctx.lane
-        out = []
-        for tid, t in L.world.techs.items():
-            q = L.world.plan.get(tid, [])
+        L, out = ctx.lane, []
+        for tid, q in ctx.day()["plan"].items():
+            t = L.world.techs[tid]
             cur = next((L.world.jobs[j].car for j in q if L.world.jobs[j].status == "in_progress"), None)
             queue = [{"car": L.world.jobs[j].car, "starts": fmt(L.fc["jobs"][j]["plan_start"]), "ready": fmt(L.fc["jobs"][j]["plan_end"]),
                       "chance_late": _pct(L.fc["jobs"][j]["p_late"])} for j in q if L.world.jobs[j].status == "scheduled" and j in L.fc["jobs"]]
@@ -180,7 +189,7 @@ def build(actions: PendingActions) -> Registry:
                         "working_on": cur, "queue": queue, "blocked_hours_waiting_for_parts": round(sum(L.fc["idle"].get(tid, [])) / 2, 1)})
         return {"bays": out}
 
-    @r.tool("get_learned_patterns", "What Foresight learned from the dealership's history: each technician's speed per job type (1.00x = book time, higher is slower), supplier on-time rates and no-show rates.", NoArgs)
+    @r.tool("get_learned_patterns", "What Foresight learned from the dealership's history: each technician's speed per job type (1.00x = book time, higher is slower), supplier on-time rates and no-show rates.", NoArgs, "workshop")
     def learned(ctx, a):
         s = ctx.lane.learned_summary()
         techs = {}
@@ -192,7 +201,7 @@ def build(actions: PendingActions) -> Registry:
                 "no_show_rate": {"before 9:30 AM": _pct(s["no_show"]["before_930"]), "after 9:30 AM": _pct(s["no_show"]["after_930"])},
                 "history_size": s["counts"]}
 
-    @r.tool("get_activity_log", "What happened today, newest first: events, and every action by the forecast, dispatch, parts and customer agents or a person.", LimitArg)
+    @r.tool("get_activity_log", "What happened today, newest first: events, and every action by the forecast, dispatch, parts and customer agents or a person.", LimitArg, "workshop")
     def activity(ctx, a: LimitArg):
         return {"log": [{"time": fmt(e.time), "who": e.by or e.agent, "agent": e.agent, "what": e.text} for e in ctx.lane.log[: a.limit]]}
 

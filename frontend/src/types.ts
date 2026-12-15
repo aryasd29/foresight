@@ -48,7 +48,8 @@ export interface ChatMessage { role: 'user' | 'assistant'; content: string; sour
 export interface ChatReply { reply: string; source: string; status: string; note?: string; tools: ToolTrace[]; pending_actions: PendingAction[]; conversation_id: string; model: string }
 
 export type Role = 'admin' | 'manager' | 'technician' | 'viewer'
-export type Permission = 'view' | 'ask' | 'simulate' | 'plan' | 'setup' | 'report_own' | 'users'
+/** `view_all`: the whole workshop. Without it (technicians) the server sends only the person's own bay. */
+export type Permission = 'view' | 'view_all' | 'ask' | 'simulate' | 'plan' | 'setup' | 'report_own' | 'users'
 export interface Me { id: string; name: string; email: string; role: Role; role_label: string; store_id: string; tech_id: string | null; permissions: Permission[] }
 /** `demo`: one of the built-in demo workshops (Bengaluru North, Whitefield), which keep their names */
 export interface Session { user: Me; store: { id: string; name: string; demo: boolean } }

@@ -40,11 +40,11 @@ Reproduce it with `cd backend && python -m scripts.demo_day`. It replays the fiv
 | Role | Signs in to | Can |
 |---|---|---|
 | **Service manager** | Today | Optimise the plan, apply fixes, move cars and undo those moves, move the workshop clock, report any problem, set up the day, approve the assistant's suggestions, answer technicians' reports, message a technician |
-| **Technician** | My day | See their bay and queue; start and finish cars; report a job needing more time, extra work that needs the customer's OK, another part needed, a late or arrived part, having to leave early, or anything else as a message. Only for cars in their own bay |
+| **Technician** | My day | See their own bay and queue, and nothing about anyone else's; start and finish cars; report a job needing more time, extra work that needs the customer's OK, another part needed, a late or arrived part, having to leave early, or anything else as a message. Only for cars in their own bay |
 | **Admin** | Today, People | Everything a manager can, plus invite people, make password reset links, change roles and read the audit trail |
-| **View only** | Today | See everything and run what-ifs; change nothing |
+| **View only** | Today | See the whole workshop's day and run what-ifs; change nothing |
 
-Roles are enforced on the server for every request. The interface hides what a role can't do, but hiding a button is never the only protection. Each dealership store has its own day, so a manager at Whitefield never sees or changes Bengaluru North.
+Roles are enforced on the server for every request. The interface hides what a role can't do, but hiding a button is never the only protection: a technician's screen is only ever sent the cars, customers and forecast for their own bay, so other bays, colleagues' speeds, Insights and the activity log never leave the server. The same goes for what the assistant can look up for them. If a car moves to another bay, the technician who had it is told where it went. Each dealership store has its own day, so a manager at Whitefield never sees or changes Bengaluru North.
 
 ### Notifications and live updates
 
@@ -147,7 +147,7 @@ The assistant is an open-source language model (OpenAI's open-weight gpt-oss-120
 | Simulate | what if a technician leaves, what if I move a car, what if a part is late, preview a better plan | No: run on a copy of the day |
 | Propose | propose the better plan, propose a recommendation, propose a move, undo moves made by hand | No: puts an **Apply** card in the chat |
 
-Every number in an answer comes from a tool call, so the model can't invent a forecast. Only a service manager or admin can press **Apply**, the proposal expires after 15 minutes, and both the proposal and the approval go in the audit trail. Conversations remember context ("and what about the City?"). Each role only gets the tools it is allowed to use.
+Every number in an answer comes from a tool call, so the model can't invent a forecast. Only a service manager or admin can press **Apply**, the proposal expires after 15 minutes, and both the proposal and the approval go in the audit trail. Conversations remember context ("and what about the City?"). Each role only gets the tools it is allowed to use: a technician gets the lane overview, find, explain and bay status tools, and those answer only about their own bay.
 
 If no model is configured or the model can't be reached, the assistant says so plainly and answers common questions from built-in rules, labelled as such. It never pretends.
 
@@ -249,7 +249,7 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 cd backend && python -m pytest -q
 ```
 
-124 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
+146 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
 
 - learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
 - a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;
@@ -257,7 +257,7 @@ cd backend && python -m pytest -q
 - a full day of disruptions runs through the API, CSV uploads are validated, a saved day survives a restart, and cars moved by hand can be put back exactly where Foresight planned them;
 - technicians' reports reach managers and not themselves or another store, managers' changes reach the technician whose bay they touch, extra work waits for the customer's OK, a car can be started and finished, a part found mid-job keeps the car on the lift, and notifications survive a restart;
 - a new workshop is separate from the others, says when it is showing the sample day, and can be renamed only by its admin (never to another workshop's name, and never a demo workshop), invite links work once (and only for their email), reset links and password changes sign out other sessions, five wrong passwords pause sign-in, a browser is signed in as one person at a time, signing out lasts through a restart, and demo sign-in opens only the demo accounts;
-- every endpoint needs sign-in, passwords are hashed, tampered or foreign session tokens are refused, a viewer can't change anything, a technician can only report on their own bay, stores can't see each other, admins manage accounts, refusals are audited, and the optimiser preview changes nothing;
+- every endpoint needs sign-in, passwords are hashed, tampered or foreign session tokens are refused, a viewer can't change anything, a technician can only report on their own bay, nothing a technician receives (screens, car details, refusals, the assistant with or without a model) mentions another bay's cars, customers or technicians, stores can't see each other, admins manage accounts, refusals are audited, and the optimiser preview changes nothing;
 - live updates pick the right method from the settings, a saved change sends Supabase only that something changed, on a channel per workshop that can't be guessed, and Supabase being down never stops a change;
 - the assistant uses live data, keeps context across turns, never changes the plan during a what-if, handles unknown cars, bad arguments, runaway tool loops and rate limits, keeps every answer inside its time budget (each model call capped to the time left, no wait or new tool once it is used up), falls back honestly without a model, gives each role only its tools, and that **Apply** works only for a manager in the same store, only once, and refuses a suggestion that is no longer valid; its conversations and **Apply** buttons work whichever server copy receives the request;
 - impossible times, unusable characters and broken files are refused with a clear message, and can never stop a day from opening;
@@ -306,7 +306,8 @@ Interactive documentation is at http://localhost:8000/docs. The main routes:
 | GET | `/api/live`, `/api/pulse`; `/api/stream` | all roles | How this screen hears about changes, what changed, and the live connection used on one server |
 | GET | `/api/notifications`; POST `/api/notifications/read` | all roles | Your notifications, and marking them read |
 | POST | `/api/notifications/{id}/handle` | manager, admin | Answer a report: customer said yes or no, or dealt with |
-| GET | `/api/state` | all roles | Everything the screens show, for your store |
+| GET | `/api/state`, `/api/jobs/{id}/explain` | all roles; a technician gets only their own bay | Everything the screens show for your store, and why one car is at risk |
+| GET | `/api/learned`, `/api/compare` | manager, admin, viewer | What Foresight learned, and the day with and without re-planning |
 | GET | `/api/replan/preview` | manager, admin, viewer | What the optimiser would change, without changing it |
 | POST | `/api/replan`, `/api/recommendations/{i}/apply`, `/api/moves`, `/api/plan/undo-moves` | manager, admin | Change the plan, or undo moves made by hand |
 | POST | `/api/events` | manager, admin; technician for own bay | Report a disruption, start or finish a car, or send a message |

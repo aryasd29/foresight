@@ -43,8 +43,9 @@ ROLE_LABEL = {"admin": "Admin", "manager": "Service manager", "technician": "Tec
 
 # permission -> roles that have it
 PERMISSIONS: dict[str, set[str]] = {
-    "view": set(ROLES),                       # see today's lane, forecast, insights
-    "ask": set(ROLES),                        # use Ask Foresight (read-only tools)
+    "view": set(ROLES),                       # open the app; without "view_all", only your own bay
+    "view_all": {"admin", "manager", "viewer"},  # the whole workshop: every car, customer, technician and insight
+    "ask": set(ROLES),                        # use Ask Foresight (about what you may see)
     "simulate": {"admin", "manager", "viewer"},  # what-ifs that change nothing
     "plan": {"admin", "manager"},             # re-plan, apply fixes, move cars, events, clock, autopilot
     "setup": {"admin", "manager"},            # bookings, technicians, load a day

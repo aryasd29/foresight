@@ -6,7 +6,7 @@ import type { AuditRow, Invite, Me, Role } from '../../types'
 
 const ROLES: { id: Role; label: string; can: string }[] = [
   { id: 'manager', label: 'Service manager', can: 'Plans the day, applies fixes, moves cars, sets up bookings' },
-  { id: 'technician', label: 'Technician', can: 'Sees the day, reports problems on cars in their own bay' },
+  { id: 'technician', label: 'Technician', can: 'Sees only their own bay, and reports problems on the cars in it' },
   { id: 'admin', label: 'Admin', can: 'Everything a manager can do, plus people and access' },
   { id: 'viewer', label: 'View only', can: 'Sees everything and can run what-ifs, changes nothing' },
 ]

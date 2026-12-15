@@ -47,14 +47,14 @@ function ActionCard({ a }: { a: PendingAction }) {
 
 export function ChatDrawer() {
   const { state, chat, ask, asking, llm, close, newChat } = useLoadedLane()
-  const { session, health } = useAuth()
+  const { health, can } = useAuth()
+  const all = can('view_all')  // a technician can ask only about their own bay
   const [q, setQ] = useState('')
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [chat.length, asking])
 
   const riskiest = Object.entries(state.forecast.jobs).sort((a, b) => b[1].p_late - a[1].p_late)[0]
-  const tech = session?.user.tech_id ? state.technicians.find(t => t.id === session.user.tech_id) : null
-  const ideas = (tech ? ['What is next in my bay?', 'Which cars are most at risk?'] : [
+  const ideas = (!all ? ['What is next in my bay?', 'Which of my cars are at risk?'] : [
     'How is today looking?',
     riskiest && state.jobs[riskiest[0]] ? `Why is the ${state.jobs[riskiest[0]].car} at risk?` : null,
     'What should I do next?',
@@ -68,7 +68,7 @@ export function ChatDrawer() {
           {!asking && <div className="ideas">{ideas.map(s => <button key={s} className="chip" onClick={() => ask(s)}>{s}</button>)}</div>}
           <form className="chat-form" onSubmit={e => { e.preventDefault(); if (q.trim()) { ask(q.trim()); setQ('') } }}>
             <label htmlFor="chat-q" className="sr-only">Your question</label>
-            <input id="chat-q" data-autofocus value={q} maxLength={2000} onChange={e => setQ(e.target.value)} placeholder="Ask about a car, a technician or a what-if" autoComplete="off" />
+            <input id="chat-q" data-autofocus value={q} maxLength={2000} onChange={e => setQ(e.target.value)} placeholder={all ? 'Ask about a car, a technician or a what-if' : 'Ask about the cars in your bay'} autoComplete="off" />
             <button className="btn btn-primary" disabled={asking || !q.trim()}>Ask</button>
           </form>
         </div>
@@ -81,7 +81,8 @@ export function ChatDrawer() {
         </div>
         {chat.length === 0 && (
           <div className="chat-intro">
-            <p>Ask about today's cars, technicians or parts. What-ifs don't change the plan; proposed changes need a service manager to press <b>Apply</b>.</p>
+            {all ? <p>Ask about today's cars, technicians or parts. What-ifs don't change the plan; proposed changes need a service manager to press <b>Apply</b>.</p>
+              : <p>Ask about the cars in your bay, or how to do a job. For the rest of the workshop, ask your service manager.</p>}
           </div>
         )}
         {chat.map((m, i) => (

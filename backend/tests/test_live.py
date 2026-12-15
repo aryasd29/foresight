@@ -93,7 +93,12 @@ def test_start_and_finish_a_car(neha, meena):
 
 def test_technicians_only_report_on_their_own_bay(neha, meena):
     r = meena.post("/api/events", json={"kind": "part_needed", "job_id": "ro-51006", "part_name": "filter", "new_eta": 12})
-    assert r.status_code == 403 and "Arjun's bay" in r.json()["detail"]
+    # Arjun's car was never Meena's, so the refusal doesn't say whose it is or what it is
+    assert r.status_code == 403 and r.json()["detail"] == "You can only report problems on cars in your own bay."
+    mine = meena.get("/api/state").json()["plan"]["meena"][-1]
+    neha.post("/api/moves", json={"job_id": mine, "tech_id": "arjun"})
+    r = meena.post("/api/events", json={"kind": "job_overrun", "job_id": mine, "extra_hours": 0.5})
+    assert r.status_code == 403 and "Arjun's bay" in r.json()["detail"], "a car that was hers: she was told where it went"
     assert meena.post("/api/events", json={"kind": "tech_leaves", "tech_id": "arjun", "at": 15}).status_code == 403
     assert meena.post("/api/events", json={"kind": "walk_in", "walk_in": {}}).status_code in (403, 422)
     s = meena.post("/api/events", json={"kind": "tech_leaves", "tech_id": "meena", "at": 15}).json()

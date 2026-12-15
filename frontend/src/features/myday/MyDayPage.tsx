@@ -7,6 +7,7 @@ import { stageOf } from '../../lib/risk'
 import { useAuth } from '../../state/AuthContext'
 import { useLoadedLane } from '../../state/LaneContext'
 import type { ReportKind } from '../../types'
+import { SampleDayNotice } from '../today/SampleDayNotice'
 
 const TECH: Step[] = [
   { title: 'Your current car is at the top', text: 'It shows the promised time and when the forecast expects you to finish.' },
@@ -18,7 +19,7 @@ const TECH: Step[] = [
 /** A technician's own view: the car in the bay, what comes next, and three buttons to report a problem. */
 export function MyDayPage() {
   const { state, open, run, busy } = useLoadedLane()
-  const { session } = useAuth()
+  const { session, can } = useAuth()
   const me = state.technicians.find(t => t.id === session?.user.tech_id)
   if (!me) {
     return (
@@ -51,6 +52,7 @@ export function MyDayPage() {
           <button className="btn" onClick={() => open({ kind: 'report', preset: { kind: 'message' } })}><Icon name="send" />Message the manager</button>
         </div>
       </header>
+      {!can('view_all') && <SampleDayNotice />}
       <GettingStarted id="technician" steps={TECH} />
 
       <section className="card myday-now" aria-label="In your bay">

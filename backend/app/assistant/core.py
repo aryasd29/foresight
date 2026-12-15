@@ -1,7 +1,8 @@
 """Tool registry, conversation memory and pending actions for Ask Foresight.
 
 Every tool has a permission level that maps onto the app's role table:
-  read      -> "ask"       look things up
+  read      -> "ask"       look things up; a technician gets only the cars in their own bay
+  workshop  -> "view_all"  look up things about the whole workshop
   simulate  -> "simulate"  try a change on a copy of the day; nothing real changes
   change    -> "plan"      propose a real change; it happens only when a manager presses Apply
 """
@@ -23,8 +24,8 @@ from ..lane import Lane, LaneError
 
 log = logging.getLogger("foresight.assistant")
 
-Level = Literal["read", "simulate", "change"]
-LEVEL_PERMISSION = {"read": "ask", "simulate": "simulate", "change": "plan"}
+Level = Literal["read", "workshop", "simulate", "change"]
+LEVEL_PERMISSION = {"read": "ask", "workshop": "view_all", "simulate": "simulate", "change": "plan"}
 ACTION_TTL_S = 15 * 60
 
 
@@ -209,6 +210,14 @@ class ToolContext:
     lane: Lane
     conversation: Conversation
     actions: PendingActions
+
+    @property
+    def sees_all(self) -> bool:
+        return self.user.can("view_all")
+
+    def day(self) -> dict[str, Any]:
+        """Today as this person may see it. Read tools answer from this, never from the lane directly."""
+        return self.lane.state() if self.sees_all else self.lane.bay_state(self.user.tech_id)
 
 
 @dataclass

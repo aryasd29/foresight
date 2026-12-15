@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Feedback } from './components/layout/Feedback'
 import { HelpDialog } from './components/layout/Help'
@@ -6,6 +6,7 @@ import { SearchPalette } from './components/layout/Search'
 import { useShortcuts } from './components/layout/Shortcuts'
 import { GlobalNav } from './components/layout/GlobalNav'
 import { LocalNav } from './components/layout/LocalNav'
+import { homeFor } from './components/layout/nav'
 import { Logo } from './components/ui/Logo'
 import { AppCrashed, ErrorBoundary, PageCrashed } from './components/ui/ErrorBoundary'
 import { Drawer } from './components/ui/Overlay'
@@ -82,10 +83,11 @@ function Boot() {
 }
 
 function NotFound() {
+  const home = homeFor(useAuth().can)
   return (
     <div className="page">
       <header className="page-head"><h1>Page not found</h1><p>There is no page at this address, or your role can't open it.</p></header>
-      <p><Link className="btn btn-primary" to="/">Back to Today</Link></p>
+      <p><Link className="btn btn-primary" to={home.to}>Back to {home.label}</Link></p>
     </div>
   )
 }
@@ -97,17 +99,12 @@ function Guard({ need, children }: { need: Permission; children: JSX.Element }) 
 
 function Shell() {
   const { state } = useLane()
-  const { session } = useAuth()
+  const { session, can } = useAuth()
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const landed = useRef(false)
+  const home = homeFor(can)
   useShortcuts()
   useEffect(() => { document.title = `${TITLES[pathname] ?? 'Not found'} | Foresight`; window.scrollTo(0, 0) }, [pathname])
-  useEffect(() => {
-    // technicians start on their own bay
-    if (!landed.current && session?.user.role === 'technician' && pathname === '/') navigate('/my-day', { replace: true })
-    landed.current = true
-  }, [session, pathname, navigate])
   if (!state) return <Boot />
   return (
     <>
@@ -118,13 +115,13 @@ function Shell() {
       </div>
       <main id="main" className="main">
         <ErrorBoundary where={`The ${TITLES[pathname] ?? ''} page`} resetKey={pathname}
-          fallback={(error, reset) => <PageCrashed error={error} reset={reset} onHome={() => { reset(); navigate('/') }} />}>
+          fallback={(error, reset) => <PageCrashed error={error} reset={reset} home={home.label} onHome={() => { reset(); navigate(home.to) }} />}>
           <Routes>
-            <Route path="/" element={<TodayPage />} />
-            <Route path="/my-day" element={session?.user.tech_id ? <MyDayPage /> : <Navigate to="/" replace />} />
-            <Route path="/cars" element={<CarsPage />} />
-            <Route path="/workshop" element={<WorkshopPage />} />
-            <Route path="/insights" element={<InsightsPage />} />
+            <Route path="/" element={can('view_all') ? <TodayPage /> : <Navigate to={home.to} replace />} />
+            <Route path="/my-day" element={session?.user.tech_id || !can('view_all') ? <MyDayPage /> : <Navigate to="/" replace />} />
+            <Route path="/cars" element={<Guard need="view_all"><CarsPage /></Guard>} />
+            <Route path="/workshop" element={<Guard need="view_all"><WorkshopPage /></Guard>} />
+            <Route path="/insights" element={<Guard need="view_all"><InsightsPage /></Guard>} />
             <Route path="/setup" element={<Guard need="setup"><SetupPage /></Guard>} />
             <Route path="/people" element={<Guard need="users"><PeoplePage /></Guard>} />
             <Route path="*" element={<NotFound />} />

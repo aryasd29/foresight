@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from contextlib import contextmanager, nullcontext
@@ -370,6 +371,11 @@ class Lane:
                 d["read"] = uid in n.read_by
                 items.append(d)
             return {"items": items, "unread": sum(1 for n in mine if uid not in n.read_by)}
+
+    def told(self, tech_id: str, job_id: str) -> bool:
+        """Whether this technician has been notified about this car, for example when it moved to another bay."""
+        with self.lock:
+            return any(n.to == f"tech:{tech_id}" and job_id in n.job_ids for n in self.notices)
 
     def unread_count(self, uid: str, can_plan: bool, tech_id: str | None) -> int:
         with self.lock:
@@ -1213,6 +1219,18 @@ class Lane:
                 "decisions": self.decisions.get(job_id, []), "customer_notified": job_id in self.notified,
             }
 
+    def bay_explain(self, job_id: str, tech_id: str | None) -> dict:
+        """`explain` for a technician: only a car in their own bay, and nothing about a colleague's work."""
+        with self.lock:
+            if job_id not in self._bay(tech_id):
+                raise LaneError("That car isn't in your bay.")
+            e = self.explain(job_id)
+            others = [t.name for t in self.world.techs.values() if t.id != tech_id]
+            # why a car changed bays often compares two technicians' speeds
+            e["decisions"] = [d for d in e["decisions"] if "book time" not in d
+                              and not any(re.search(rf"\b{re.escape(n)}\b", d, re.IGNORECASE) for n in others)]
+            return e
+
     def learned_summary(self) -> dict:
         L = self.learned
         suppliers = sorted({p.vendor for j in self.world.jobs.values() if (p := j.part)} | {k for k in L.delays})
@@ -1224,6 +1242,12 @@ class Lane:
         }
 
     # ------------------------------------------------------------------ serialisation
+    @staticmethod
+    def _kpis(fc: dict) -> dict:
+        return {"at_risk": sum(1 for f in fc["jobs"].values() if f["p_late"] >= RISK_WATCH), "scheduled": len(fc["jobs"]),
+                "expected_late": fc["expected_late"], "blocked_hours": fc["expected_blocked_hours"],
+                "p_all_on_time": fc["p_all_on_time"]}
+
     def state(self) -> dict:
         with self.lock:
             w = self.world
@@ -1241,13 +1265,7 @@ class Lane:
                 "jobs": jobs_out,
                 "plan": w.plan,
                 "forecast": ks,
-                "kpis": {
-                    "at_risk": sum(1 for f in ks["jobs"].values() if f["p_late"] >= RISK_WATCH),
-                    "scheduled": len(ks["jobs"]),
-                    "expected_late": ks["expected_late"],
-                    "blocked_hours": ks["expected_blocked_hours"],
-                    "p_all_on_time": ks["p_all_on_time"],
-                },
+                "kpis": self._kpis(ks),
                 "recommendations": [self._describe_rec(r) for r in self.recs],
                 "hand_moves": [{"job_id": j, "car": w.jobs[j].car} for j in self._hand_moved()],
                 "log": [e.model_dump() for e in self.log[:200]],
@@ -1257,6 +1275,33 @@ class Lane:
                 "version": self.version,
                 "suppliers": sorted(k for k in self.learned.delays if k != SISTER_STORE),
                 "day_kind": self.day_kind,
+            }
+
+    def _bay(self, tech_id: str | None) -> list[str]:
+        """The cars in this technician's bay, in order. Empty if their account isn't linked to today's roster."""
+        return list(self.world.plan.get(tech_id, [])) if tech_id in self.world.techs else []
+
+    def bay_state(self, tech_id: str | None) -> dict:
+        """The day as one technician sees it: their own bay and the cars in it, and nothing about anyone else's.
+
+        Same shape as `state`, so the screens work with either. It names what a technician gets, rather than what to
+        take out, so something added to `state` later stays with the managers until it is added here on purpose."""
+        with self.lock:
+            s = self.state()
+            mine = self._bay(tech_id)
+            me = [t for t in s["technicians"] if t["id"] == tech_id]
+            fc = forecast(self.world, only=[t["id"] for t in me])
+            return {
+                "clock": s["clock"], "autopilot": s["autopilot"], "version": s["version"], "day_kind": s["day_kind"],
+                "job_types": s["job_types"],
+                "sister_store": s["sister_store"], "suppliers": s["suppliers"],  # names only, for reporting a part
+                "technicians": me,
+                "jobs": {j: s["jobs"][j] for j in mine},
+                "plan": {t["id"]: mine for t in me},
+                "forecast": fc,
+                "kpis": self._kpis(fc),
+                # the managers' side of the day
+                "recommendations": [], "hand_moves": [], "log": [], "events": 0,
             }
 
     def _describe_rec(self, r: dict) -> dict:

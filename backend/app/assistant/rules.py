@@ -11,9 +11,11 @@ from ..lane import Lane
 from ..timeutil import fmt
 
 
-def find_job(lane: Lane, text: str) -> str | None:
+def find_job(lane: Lane, text: str, bay: list[str] | None = None) -> str | None:
     t = text.lower()
     for jid, j in lane.world.jobs.items():
+        if bay is not None and jid not in bay:
+            continue
         name = re.sub(r"^(mr|mrs|ms|dr)\.?\s*", "", j.customer.lower())
         if j.car.lower() in t or (name and name in t) or j.ro_number.lower() in t:
             return jid
@@ -38,9 +40,72 @@ HELP = (
 )
 
 
+BAY_HELP = (
+    "Foresight plans the workshop's day and works out which cars might miss their promised pickup.\n\n"
+    "- **My day** shows the car in your bay and the ones up next. Press **Start** and **Finished** as you go, and the plan follows you.\n"
+    "- **Report something** when a job needs more time or another part, you find extra work, or you have to leave early. Your service manager is told at once.\n"
+    "- Ask me what's next in your bay, or why one of your cars is at risk."
+)
+
+
+def _asks_how_it_works(t: str) -> bool:
+    return bool(re.search(r"how (does|do) .*work|how (this|it|foresight) .*works|explain .*(site|website|app|foresight|dashboard)|what (is|does) (this|foresight)|how (to|do i|can i) use|^help\W*$|what can you do", t))
+
+
+def _about_car(e: dict) -> dict:
+    if "factors" not in e or "p_late" not in e:
+        return {"reply": e["summary"], "source": "rules"}
+    lines = [f"**{e['car']}** · {e['customer']} · {e['type']} in {e['bay']} with {e['technician']}.",
+             f"Promised {fmt(e['promised'])}. Most likely ready {fmt(e['p50'])}, 80% likely by {fmt(e['p80'])}. "
+             f"Chance of missing the promise: **{round(e['p_late'] * 100)}%**."]
+    lines += [f"- {f}" for f in e["factors"]]
+    if e["decisions"]:
+        lines.append("Decisions today:")
+        lines += [f"- {d}" for d in e["decisions"]]
+    return {"reply": "\n".join(lines), "source": "rules"}
+
+
+def ask_bay_rules(lane: Lane, tech_id: str | None, message: str) -> dict:
+    """The built-in answers for a technician, who may see only their own bay."""
+    t = message.lower()
+    if _asks_how_it_works(t):
+        return {"reply": BAY_HELP, "source": "rules"}
+    day = lane.bay_state(tech_id)
+    if not day["technicians"]:
+        return {"reply": "Your account isn't linked to a bay on today's roster. Ask your admin to link it in People.", "source": "rules"}
+    jobs, fc = day["jobs"], day["forecast"]["jobs"]
+    if re.search(r"what if|\b(leave|leaving|go home|sick)\b", t):
+        return {"reply": "Only a service manager can try out a what-if. If you have to leave early, press **Report something** on "
+                         "My day and choose **I have to leave early**; your manager is told at once.", "source": "rules"}
+    if find_tech(lane, message) not in (None, tech_id):
+        return {"reply": "I can only tell you about your own bay. Your service manager can see everyone's.", "source": "rules"}
+    if jid := find_job(lane, message, list(jobs)):
+        return _about_car(lane.bay_explain(jid, tech_id))
+
+    def line(j: str) -> str:
+        return (f"{jobs[j]['car']} ({jobs[j]['label']}), promised {fmt(jobs[j]['promised'])}: "
+                f"**{round(fc[j]['p_late'] * 100)}%** chance of being late")
+    left = [j for j in jobs if jobs[j]["status"] in ("scheduled", "in_progress") and j in fc]
+    if not left:
+        return {"reply": "There are no cars left in your bay today.", "source": "rules"}
+    if re.search(r"risk|late|worst|danger", t):
+        return {"reply": "Your cars, most at risk first:\n" + "\n".join(
+            f"- {line(j)}" for j in sorted(left, key=lambda j: -fc[j]["p_late"])), "source": "rules"}
+    if re.search(r"next|queue|today|my (bay|day|cars?|list|work|jobs?)|start|schedule", t):
+        now = [j for j in left if jobs[j]["status"] == "in_progress"]
+        nxt = [j for j in left if jobs[j]["status"] == "scheduled"]
+        lines = [f"In your bay now: the {line(j)}." for j in now]
+        if nxt:
+            lines += ["Up next:"] + [f"{i + 1}. {fmt(fc[j]['plan_start'])}: {line(j)}" for i, j in enumerate(nxt)]
+        return {"reply": "\n".join(lines), "source": "rules"}
+    return {"reply": "I can answer about the cars in your own bay: what's next, which are at risk, or one car by name "
+                     f"(\"Why is the {jobs[left[0]]['car']} at risk?\"). For anything else in the workshop, ask your service manager.",
+            "source": "rules"}
+
+
 def ask_rules(lane: Lane, message: str) -> dict:
     t = message.lower()
-    if re.search(r"how (does|do) .*work|how (this|it|foresight) .*works|explain .*(site|website|app|foresight|dashboard)|what (is|does) (this|foresight)|how (to|do i|can i) use|^help\W*$|what can you do", t):
+    if _asks_how_it_works(t):
         return {"reply": HELP, "source": "rules"}
     tid = find_tech(lane, message)
     if tid and re.search(r"what if|leave|leaves|goes home|off at|sick", t):
@@ -63,17 +128,7 @@ def ask_rules(lane: Lane, message: str) -> dict:
         return {"reply": "\n\n".join(lines), "source": "rules"}
     jid = find_job(lane, message)
     if jid:
-        e = lane.explain(jid)
-        if "factors" not in e or "p_late" not in e:
-            return {"reply": e["summary"], "source": "rules"}
-        lines = [f"**{e['car']}** · {e['customer']} · {e['type']} in {e['bay']} with {e['technician']}.",
-                 f"Promised {fmt(e['promised'])}. Most likely ready {fmt(e['p50'])}, 80% likely by {fmt(e['p80'])}. "
-                 f"Chance of missing the promise: **{round(e['p_late'] * 100)}%**."]
-        lines += [f"- {f}" for f in e["factors"]]
-        if e["decisions"]:
-            lines.append("Decisions today:")
-            lines += [f"- {d}" for d in e["decisions"]]
-        return {"reply": "\n".join(lines), "source": "rules"}
+        return _about_car(lane.explain(jid))
     if re.search(r"risk|late|worst|danger", t):
         top = sorted(lane.fc["jobs"].items(), key=lambda x: -x[1]["p_late"])[:4]
         return {"reply": "Most at risk right now:\n" + "\n".join(

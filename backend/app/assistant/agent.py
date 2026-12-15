@@ -16,7 +16,7 @@ from ..timeutil import fmt
 from .config import AISettings
 from .core import Conversations, PendingActions, Registry, ToolContext
 from .providers import MIN_CALL_S, LLMProvider, ModelUnavailable, build_provider
-from .rules import ask_rules
+from .rules import ask_bay_rules, ask_rules
 
 log = logging.getLogger("foresight.assistant")
 MAX_TOOL_RESULT = 7000
@@ -31,8 +31,21 @@ ROLE_RULES = {
     "manager": "They can approve changes. To change anything, use a propose_* tool so they get an Apply button.",
     "admin": "They can approve changes. To change anything, use a propose_* tool so they get an Apply button.",
     "viewer": "They have view-only access: look things up and run what-ifs, but never propose changes. If they want one, say a service manager must approve it.",
-    "technician": f"They are a technician. Answer about the schedule and their bay; you cannot simulate or change anything for them.",
+    "technician": "They are a technician and may see only their own bay, so your tools return only the cars in it. If they ask about another bay, another technician, a customer who isn't theirs or the whole workshop, say that a service manager can tell them. You cannot simulate or change anything for them.",
 }
+
+TOOL_RULES = """- Use as many tools as you need. For "why is X late?" use explain_car; for "what should I do?" use get_recommendations.
+- If the user names a car or technician that matches more than one, ask which one.
+- Small talk and personal chat need no tools: reply naturally, like a person would. Only mention the workshop if it's relevant.
+- What-ifs and previews change nothing. Say "this is a simulation" when you report one.
+- You never change anything yourself. To change something, call a propose_* tool: that shows the manager an Apply button. Never say a change has happened; say it's ready for them to apply."""
+BAY_TOOL_RULES = """- Use as many tools as you need. For "why is X late?" use explain_car; for "what's next?" use get_bay_status.
+- If the user names a car that matches more than one, ask which one.
+- Small talk and personal chat need no tools: reply naturally, like a person would. Only mention the workshop if it's relevant.
+- You never change anything yourself. If they need more time, another part or to leave early, tell them to use Report something on My day, which tells the service manager at once."""
+
+PAGES = """Pages: Today (the dial is the chance every car is on time; lanes per technician; Needs your attention; Optimise today's plan; Report a problem), Cars (every car and its risk), Workshop (the floor in 3D), Insights (what Foresight learned and the difference it made), Setup (bookings and technicians), My day (a technician's own bay), People (admins manage accounts and see the audit trail). +15 min and +1 h move the workshop clock for the demo."""
+BAY_PAGES = """This technician has one page, My day: the car in their bay with Start and Finished, the cars up next, and Report something (more time, extra work, another part, a late or arrived part, leaving early, or a message to the service manager)."""
 
 
 def system_prompt(user: User, store: str, lane: Lane, focus: dict[str, str]) -> str:
@@ -41,6 +54,7 @@ def system_prompt(user: User, store: str, lane: Lane, focus: dict[str, str]) -> 
     if user.tech_id and user.tech_id in lane.world.techs:
         t = lane.world.techs[user.tech_id]
         tech_line = f" They work in {t.bay}."
+    rules, pages = (TOOL_RULES, PAGES) if user.can("view_all") else (BAY_TOOL_RULES, BAY_PAGES)
     return f"""You are Ask Foresight, the assistant inside Foresight, a predictive dispatch system for a car dealership's service department ({store} store).
 You are talking with {user.name} ({ROLE_LABEL[user.role]}).{tech_line} {ROLE_RULES[user.role]}
 Workshop time is {fmt(lane.world.clock)}.{focus_line}
@@ -51,11 +65,7 @@ You are two things at once:
 
 Rules:
 - Never invent anything about today's workshop. Never guess or invent a car, a person or a number, and don't reuse numbers from earlier turns without checking again.
-- Use as many tools as you need. For "why is X late?" use explain_car; for "what should I do?" use get_recommendations.
-- If the user names a car or technician that matches more than one, ask which one.
-- Small talk and personal chat need no tools: reply naturally, like a person would. Only mention the workshop if it's relevant.
-- What-ifs and previews change nothing. Say "this is a simulation" when you report one.
-- You never change anything yourself. To change something, call a propose_* tool: that shows the manager an Apply button. Never say a change has happened; say it's ready for them to apply.
+{rules}
 - If a tool returns an error, explain it plainly and suggest what to do.
 
 Style: plain, warm, natural English. Lead with the answer. Match the length to the question: a sentence or two for quick ones, more (with short paragraphs or bullets) when someone asks you to explain or write something. For workshop answers, a few short lines (car, number, reason) work best. Times like 2:30 PM, chances as percentages. Use **bold** sparingly for the key number.
@@ -63,7 +73,7 @@ If asked what you are: Ask Foresight, Team Vortex's assistant, running on an ope
 
 About the app, for questions like "how does this work?" (no tools needed):
 Foresight learns from the workshop's repair-order history how long each technician really takes and how late each supplier is, then simulates the rest of today 1,000 times to find which cars will miss their promised pickup. It suggests fixes (move a car, re-order a bay, get a part from the sister store) and only applies them when a manager approves.
-Pages: Today (the dial is the chance every car is on time; lanes per technician; Needs your attention; Optimise today's plan; Report a problem), Cars (every car and its risk), Workshop (the floor in 3D), Insights (what Foresight learned and the difference it made), Setup (bookings and technicians), My day (a technician's own bay), People (admins manage accounts and see the audit trail). +15 min and +1 h move the workshop clock for the demo."""
+{pages}"""
 
 
 class Assistant:
@@ -115,7 +125,7 @@ class Assistant:
                 conv.messages.pop()  # keep history clean so the model doesn't see an unanswered question later
             log.info("assistant used built-in rules: %s", reason)
             with lane.lock:
-                rules = ask_rules(lane, text)
+                rules = ask_rules(lane, text) if user.can("view_all") else ask_bay_rules(lane, user.tech_id, text)
             return {**base, "status": "model_unavailable", "source": "rules", "reply": rules["reply"],
                     "note": f"{reason} This answer comes from Foresight's built-in rules, not the language model.",
                     "tools": traces, "pending_actions": pending}

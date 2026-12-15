@@ -52,7 +52,7 @@ export function AppCrashed({ error }: { error: Error }) {
 }
 
 /** A page that failed to draw. The navigation bars stay, so the person can carry on elsewhere. */
-export function PageCrashed({ error, reset, onHome }: { error: Error; reset: () => void; onHome: () => void }) {
+export function PageCrashed({ error, reset, home, onHome }: { error: Error; reset: () => void; home: string; onHome: () => void }) {
   return (
     <div className="page" role="alert">
       <header className="page-head">
@@ -62,7 +62,7 @@ export function PageCrashed({ error, reset, onHome }: { error: Error; reset: () 
       <p className="muted">{error.message}</p>
       <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button className="btn btn-primary" onClick={reset}>Try again</button>
-        <button className="btn" onClick={onHome}>Back to Today</button>
+        <button className="btn" onClick={onHome}>Back to {home}</button>
         <button className="btn" onClick={() => window.location.reload()}>Reload the page</button>
       </p>
     </div>

@@ -207,12 +207,14 @@ def objective(world: World, n: int = 250, salt: int = 2) -> dict:
     return {"score": score, "late": late, "wait": wait, "late_by": late_by}
 
 
-def forecast(world: World, n: int = 1000, salt: int = 1) -> dict:
+def forecast(world: World, n: int = 1000, salt: int = 1, only: list[str] | None = None) -> dict:
+    """The rest of the day for every bay, or just the technicians in `only`. Bays are independent and cached,
+    so part of a day that has already been forecast costs almost nothing."""
     jobs = {}
     total_late = np.zeros(n)
     exp_wait = 0.0
     idle = {}
-    for t in world.techs:
+    for t in world.techs if only is None else only:
         r = simulate_bay(world, t, n, salt, buckets=True)
         m = simulate_bay(world, t, n, salt, median=True)
         total_late += r.late_count

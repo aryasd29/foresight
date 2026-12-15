@@ -70,12 +70,12 @@ def test_viewer_can_look_and_simulate_but_not_change(manager):
 
 def test_technician_reports_only_on_own_bay(manager):
     t = signed_in("meena")  # Meena, Bay 2
-    s = t.get("/api/state").json()
+    s = manager.get("/api/state").json()
     mine = s["plan"]["meena"][0]
     other = s["plan"]["arjun"][0]
     r = t.post("/api/events", json={"kind": "job_overrun", "job_id": mine, "extra_hours": 0.5})
     assert r.status_code == 200
-    entry = next(e for e in r.json()["log"] if e["agent"] == "Event")
+    entry = next(e for e in manager.get("/api/state").json()["log"] if e["agent"] == "Event")
     assert entry["by"] == "Meena"
     assert t.post("/api/events", json={"kind": "job_overrun", "job_id": other, "extra_hours": 0.5}).status_code == 403
     assert t.post("/api/events", json={"kind": "walk_in", "walk_in": {"car": "X", "customer": "Y", "type": "oil", "appointment": 0, "promised": 15}}).status_code == 403

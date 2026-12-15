@@ -27,7 +27,7 @@ export function JobDrawer({ id }: { id: string }) {
   }, [id, state])
 
   const job = state.jobs[id]
-  if (!job) return <Drawer title="Car not found" onClose={close}><p>This car is no longer part of today.</p></Drawer>
+  if (!job) return <Drawer title="Car not found" onClose={close}><p>{can('view_all') ? 'This car is no longer part of today.' : 'This car is no longer in your bay.'}</p></Drawer>
   const stage = stageOf(job, state.clock)
   const scheduled = info?.p_late !== undefined
   const owner = Object.entries(state.plan).find(([, ids]) => ids.includes(id))?.[0]
