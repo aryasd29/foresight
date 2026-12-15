@@ -616,7 +616,11 @@ def chat(body: ChatIn, request: Request, user: User = Depends(auth.require("ask"
     # per person and per place: several people may share a demo account
     _limit(ask_limit, f"ask:{user.id}:{_visitor(request)}", "That's a lot of questions in a short time.")
     lane = lane_of(user)
-    reply = assistant.chat(user, lane, stores.name(user.store_id), body.message, body.conversation_id)
+    here, dealer = stores.name(user.store_id), None
+    if user.can("dealership"):
+        dealer = ai.Dealership(here, [w["name"] for w in stores.workshops(user.store_id) if w["id"] != user.store_id],
+                               lambda: list_workshops(user))
+    reply = assistant.chat(user, lane, here, body.message, body.conversation_id, dealer)
     for p in reply["pending_actions"]:
         audit.record(user.store_id, user.name, "assistant proposed", p["summary"])
     return reply

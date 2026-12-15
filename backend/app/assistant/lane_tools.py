@@ -149,6 +149,18 @@ def build(actions: PendingActions) -> Registry:
                 "moved_by_hand_since_foresight_planned": [m["car"] for m in day["hand_moves"]],
                 "data": "sample dealership data; risks come from 1,000 simulated days"}
 
+    @r.tool("get_dealership_overview", "For an admin: every workshop of the dealership side by side, with each one's cars today, cars at risk, bays, workshop time and service managers. Use it for any question about another workshop, or about all of them. The other tools see only the workshop that is open.", NoArgs, level="dealership")
+    def dealership(ctx: ToolContext, a):
+        d = ctx.dealership
+        if d is None:
+            raise ToolError("The dealership's other workshops can't be looked up here.")
+        return {"workshops": [{
+                    "workshop": w["name"], "open_on_this_screen": w["name"] == d.open, "cars_today": w["cars"],
+                    "cars_at_risk_25pct_plus": w["at_risk"], "chance_every_car_on_time": _pct(w["p_all_on_time"]) if w["scheduled"] else None,
+                    "bays": w["bays"], "workshop_time": fmt(w["clock"]), "service_managers": w["managers"],
+                    "technicians_who_can_sign_in": w["technicians"]} for w in d.overview()],
+                "note": f"For one car, bay or plan in a workshop other than {d.open}, they need to open that workshop first."}
+
     @r.tool("find_car", "Look up a car by model, customer, RO number or plate-like text. Use when the user names a car you haven't looked up yet.", CarArg)
     def find_car(ctx, a: CarArg):
         jid = _car(ctx, a.car)

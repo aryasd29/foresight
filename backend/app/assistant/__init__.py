@@ -6,7 +6,7 @@ service manager to press Apply.
 """
 from .agent import Assistant
 from .config import AISettings
-from .core import ActionError, PendingActions
+from .core import ActionError, Dealership, PendingActions
 from .lane_tools import build
 
 
@@ -17,4 +17,4 @@ def create(settings: AISettings | None = None, provider=None, db=None) -> Assist
     return Assistant(build(actions), actions, settings or AISettings.from_env(), provider, db=db)
 
 
-__all__ = ["Assistant", "AISettings", "ActionError", "create"]
+__all__ = ["Assistant", "AISettings", "ActionError", "Dealership", "create"]

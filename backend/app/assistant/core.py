@@ -5,6 +5,7 @@ Every tool has a permission level that maps onto the app's role table:
   workshop  -> "view_all"  look up things about the whole workshop
   simulate  -> "simulate"  try a change on a copy of the day; nothing real changes
   change    -> "plan"      propose a real change; it happens only when a manager presses Apply
+  dealership -> "dealership"  compare the dealership's workshops (admins)
 """
 from __future__ import annotations
 
@@ -24,8 +25,8 @@ from ..lane import Lane, LaneError
 
 log = logging.getLogger("foresight.assistant")
 
-Level = Literal["read", "workshop", "simulate", "change"]
-LEVEL_PERMISSION = {"read": "ask", "workshop": "view_all", "simulate": "simulate", "change": "plan"}
+Level = Literal["read", "workshop", "simulate", "change", "dealership"]
+LEVEL_PERMISSION = {"read": "ask", "workshop": "view_all", "simulate": "simulate", "change": "plan", "dealership": "dealership"}
 ACTION_TTL_S = 15 * 60
 
 
@@ -205,11 +206,25 @@ class PendingActions:
 
 # ---------------------------------------------------------------- tools
 @dataclass
+class Dealership:
+    """What an admin may ask about beyond the workshop they have open: the numbers the Dealership page shows."""
+    open: str                                     # the workshop on this screen
+    others: list[str]                             # the dealership's other workshops, by name
+    overview: Callable[[], list[dict[str, Any]]]  # every workshop's day in a few numbers
+
+    def asked_about(self, text: str) -> list[str]:
+        """The other workshops a question names."""
+        t = text.lower()
+        return [n for n in self.others if n.lower() in t]
+
+
+@dataclass
 class ToolContext:
     user: User
     lane: Lane
     conversation: Conversation
     actions: PendingActions
+    dealership: Dealership | None = None  # admins only
 
     @property
     def sees_all(self) -> bool:

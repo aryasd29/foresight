@@ -4,11 +4,15 @@ Which workshop an admin has open belongs to the screen (the X-Workshop header), 
 signed in as the same admin can look at different workshops."""
 import itertools
 import json
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app import assistant as ai
 from app import db as database
+from app.assistant.config import AISettings
+from app.assistant.providers import ModelTurn, ToolCall
 from app.main import app, auth, stores
 from app.stores import Stores
 
@@ -102,6 +106,70 @@ def test_an_assistant_proposal_stays_in_its_own_workshop():
     assert white.post(f"/api/assistant/actions/{a.id}/confirm").status_code == 404
     chat = demo("vikram").post("/api/chat", json={"message": "hello"}).json()["conversation_id"]
     assert white.post("/api/chat", json={"message": "hello", "conversation_id": chat}).json()["conversation_id"] != chat
+
+
+class Model:
+    """A scripted language model: no network, and it keeps what it was sent."""
+    name = model = "fake"
+
+    def __init__(self, *steps):
+        self.steps, self.calls = list(steps), []
+
+    def chat(self, messages, tools, deadline=None):
+        self.calls.append((json.loads(json.dumps(messages)), {t["function"]["name"] for t in tools}))
+        return self.steps.pop(0)
+
+
+def test_the_assistant_never_gives_one_workshops_numbers_as_anothers(monkeypatch):
+    from app import main
+    stores.lane("s01").load_sample()
+    stores.lane("s02").load_empty()
+    look = lambda name: ModelTurn(None, [ToolCall(f"c_{name}", name, {})])  # noqa: E731
+    m = Model(look("get_lane_overview"), look("get_dealership_overview"), ModelTurn("done"), ModelTurn("hi"), ModelTurn("hi"))
+    monkeypatch.setattr(main, "assistant", ai.create(AISettings(api_key="x"), m))
+    white = demo("vikram", at="s02")
+    assert white.post("/api/chat", json={"message": "How many cars are at risk at Bengaluru North?"}).json()["reply"] == "done"
+    system = m.calls[0][0][0]["content"]
+    assert "This screen has Whitefield open" in system and "The dealership also has: Bengaluru North" in system
+    open_one, both = [json.loads(x["content"]) for x in m.calls[2][0] if x["role"] == "tool"]
+    assert open_one["workshop"] == "Whitefield" and open_one["cars_scheduled"] == 0  # every fact says where it is from
+    rows = {w["workshop"]: w for w in both["workshops"]}
+    north = stores.lane("s01").overview()
+    assert rows["Bengaluru North"]["cars_at_risk_25pct_plus"] == north["at_risk"] > 0
+    assert rows["Bengaluru North"]["cars_today"] == north["cars"] and rows["Whitefield"]["open_on_this_screen"] is True
+    # nobody else is offered it, or told there are other workshops
+    for who in ("neha", "meena"):
+        demo(who).post("/api/chat", json={"message": "hi"})
+        messages, tools = m.calls[-1]
+        assert "get_dealership_overview" not in tools and "Whitefield" not in messages[0]["content"]
+
+
+def test_the_built_in_answers_know_the_workshops_apart():
+    stores.lane("s01").load_sample()
+    stores.lane("s02").load_empty()
+    ask = lambda c, q: c.post("/api/chat", json={"message": q}).json()["reply"]  # noqa: E731
+    white, at_risk = demo("vikram", at="s02"), stores.lane("s01").overview()["at_risk"]
+    said = ask(white, "How many cars are at risk at Bengaluru North?")
+    assert f"**Bengaluru North**: **{at_risk}** of" in said and "Whitefield open" in said and "**Whitefield**" not in said
+    both = ask(white, "Compare my workshops")
+    assert "**Bengaluru North**" in both and "**Whitefield**: no cars booked" in both
+    assert "Bengaluru North" not in ask(white, "Which cars are at risk?")  # about the open one, as before
+    assert "Bengaluru North" not in ask(demo("joel"), "How many cars are at risk at Bengaluru North?")
+
+
+def test_comparing_workshops_never_holds_the_open_one(monkeypatch):
+    """Two admins asking from different workshops at the same moment would otherwise wait for each other for ever."""
+    from app.lane import Lane
+    lane, free = Lane(learned=stores._learned), []
+
+    def overview():
+        t = threading.Thread(target=lambda: free.append(lane.lock.acquire(timeout=1) and not lane.lock.release()))
+        t.start()
+        t.join()
+        return []
+    a = ai.create(AISettings(api_key="x"), Model(ModelTurn(None, [ToolCall("c", "get_dealership_overview", {})]), ModelTurn("ok")))
+    a.chat(auth.users.get("vikram"), lane, "Here", "and the others?", None, ai.Dealership("Here", ["There"], overview))
+    assert free == [True]
 
 
 def test_everyone_else_stays_in_their_own_workshop_whatever_they_ask_for():

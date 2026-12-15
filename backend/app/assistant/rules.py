@@ -9,6 +9,7 @@ import re
 
 from ..lane import Lane
 from ..timeutil import fmt
+from .core import Dealership
 
 
 def find_job(lane: Lane, text: str, bay: list[str] | None = None) -> str | None:
@@ -101,6 +102,23 @@ def ask_bay_rules(lane: Lane, tech_id: str | None, message: str) -> dict:
     return {"reply": "I can answer about the cars in your own bay: what's next, which are at risk, or one car by name "
                      f"(\"Why is the {jobs[left[0]]['car']} at risk?\"). For anything else in the workshop, ask your service manager.",
             "source": "rules"}
+
+
+def ask_dealership_rules(d: Dealership, message: str) -> dict | None:
+    """An admin asking about another of their workshops, or all of them. None when the question is about the open one,
+    so its cars are never passed off as another workshop's."""
+    t = message.lower()
+    named = d.asked_about(message)
+    if not named and not re.search(r"\b(every|each|other|another|which) workshop\b|\bworkshops\b|\bdealership\b", t):
+        return None
+    lines = []
+    for w in d.overview():
+        if named and w["name"] not in named and w["name"].lower() not in t:
+            continue
+        late = f"**{w['at_risk']}** of {w['cars']} cars at risk" if w["cars"] else "no cars booked"
+        lines.append(f"- **{w['name']}**: {late}. Service manager: {', '.join(w['managers']) or 'none yet'}.")
+    return {"reply": "\n".join(lines) + f"\n\nThis screen has {d.open} open. To ask about another workshop's cars, open it from "
+                     "the name at the top of the page.", "source": "rules"}
 
 
 def ask_rules(lane: Lane, message: str) -> dict:

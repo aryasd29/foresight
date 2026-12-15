@@ -8,15 +8,16 @@ from __future__ import annotations
 import json
 import logging
 import time
+from contextlib import nullcontext
 from typing import Any
 
 from ..auth import ROLE_LABEL, User
 from ..lane import Lane
 from ..timeutil import fmt
 from .config import AISettings
-from .core import Conversations, PendingActions, Registry, ToolContext
+from .core import Conversations, Dealership, PendingActions, Registry, ToolContext
 from .providers import MIN_CALL_S, LLMProvider, ModelUnavailable, build_provider
-from .rules import ask_bay_rules, ask_rules
+from .rules import ask_bay_rules, ask_dealership_rules, ask_rules
 
 log = logging.getLogger("foresight.assistant")
 MAX_TOOL_RESULT = 7000
@@ -29,7 +30,7 @@ def _now() -> float:
 
 ROLE_RULES = {
     "manager": "They can approve changes. To change anything, use a propose_* tool so they get an Apply button.",
-    "admin": "They run the whole dealership, which may have several workshops. Your tools see only the workshop they have open, the one named above. If they ask about another of their workshops, say so and tell them to open it, from the workshop name at the top of the screen or the Dealership page, then ask again. They can approve changes. To change anything, use a propose_* tool so they get an Apply button.",
+    "admin": "They run the whole dealership. They can approve changes. To change anything, use a propose_* tool so they get an Apply button.",
     "viewer": "They have view-only access: look things up and run what-ifs, but never propose changes. If they want one, say a service manager must approve it.",
     "technician": "They are a technician and may see only their own bay, so your tools return only the cars in it. If they ask about another bay, another technician, a customer who isn't theirs or the whole workshop, say that a service manager can tell them. You cannot simulate or change anything for them.",
 }
@@ -48,7 +49,17 @@ PAGES = """Pages: Today (the dial is the chance every car is on time; lanes per 
 BAY_PAGES = """This technician has one page, My day: the car in their bay with Start and Finished, the cars up next, and Report something (more time, extra work, another part, a late or arrived part, leaving early, or a message to the service manager)."""
 
 
-def system_prompt(user: User, store: str, lane: Lane, focus: dict[str, str]) -> str:
+def _workshops_line(d: Dealership | None) -> str:
+    """Tells the model which workshop its facts are about, so it never gives one workshop's numbers as another's."""
+    if d is None or not d.others:
+        return ""
+    return (f"\nThis screen has {d.open} open, and every tool except get_dealership_overview sees only {d.open}. The dealership also has: "
+            f"{', '.join(d.others)}. For a question about one of those, or about all of them, use get_dealership_overview; never answer it with "
+            f"{d.open}'s cars or numbers. If they want more than it shows (one car, a bay, the plan, a change), tell them to open that workshop "
+            "from its name at the top of the screen and ask again. Every result says which workshop it is about.")
+
+
+def system_prompt(user: User, store: str, lane: Lane, focus: dict[str, str], dealership: Dealership | None = None) -> str:
     focus_line = f"\nThe car discussed most recently is the {focus['car']}; 'it' or 'that car' usually means it." if focus.get("car") else ""
     tech_line = ""
     if user.tech_id and user.tech_id in lane.world.techs:
@@ -57,7 +68,7 @@ def system_prompt(user: User, store: str, lane: Lane, focus: dict[str, str]) -> 
     rules, pages = (TOOL_RULES, PAGES) if user.can("view_all") else (BAY_TOOL_RULES, BAY_PAGES)
     return f"""You are Ask Foresight, the assistant inside Foresight, a predictive dispatch system for a car dealership's service department ({store} store).
 You are talking with {user.name} ({ROLE_LABEL[user.role]}).{tech_line} {ROLE_RULES[user.role]}
-Workshop time is {fmt(lane.world.clock)}.{focus_line}
+Workshop time is {fmt(lane.world.clock)}.{focus_line}{_workshops_line(dealership)}
 
 You are two things at once:
 1. Foresight's window into today's workshop. Every fact about today (cars, times, risks, technicians, bays, parts, numbers) must come from a tool you call in this turn.
@@ -94,14 +105,17 @@ class Assistant:
     def available(self) -> bool:
         return self.provider.name != "none"
 
-    def chat(self, user: User, lane: Lane, store_name: str, message: str, conversation_id: str | None) -> dict[str, Any]:
+    def chat(self, user: User, lane: Lane, store_name: str, message: str, conversation_id: str | None,
+             dealership: Dealership | None = None) -> dict[str, Any]:
+        """`dealership`: for an admin, what they may ask about their other workshops."""
         conv = self.conversations.get(conversation_id, user)
         try:
-            return self._turn(conv, user, lane, store_name, message)
+            return self._turn(conv, user, lane, store_name, message, dealership if user.can("dealership") else None)
         finally:
             self.conversations.save(conv)
 
-    def _turn(self, conv, user: User, lane: Lane, store_name: str, message: str) -> dict[str, Any]:
+    def _turn(self, conv, user: User, lane: Lane, store_name: str, message: str,
+              dealership: Dealership | None) -> dict[str, Any]:
         text = (message or "").strip()
         base = {"conversation_id": conv.id, "model": self.provider.model, "tools": [], "pending_actions": []}
         if not text:
@@ -109,7 +123,7 @@ class Assistant:
 
         conv.messages.append({"role": "user", "content": text})
         tools = [t.schema() for t in self.registry.for_user(user)]
-        ctx = ToolContext(user, lane, conv, self.actions)
+        ctx = ToolContext(user, lane, conv, self.actions, dealership)
         traces: list[dict[str, Any]] = []
         pending: list[dict[str, Any]] = []
         # every model call, wait and tool of this answer must fit in the budget (see AISettings.turn_budget_s)
@@ -124,8 +138,10 @@ class Assistant:
             if not traces and conv.messages and conv.messages[-1] == {"role": "user", "content": text}:
                 conv.messages.pop()  # keep history clean so the model doesn't see an unanswered question later
             log.info("assistant used built-in rules: %s", reason)
-            with lane.lock:
-                rules = ask_rules(lane, text) if user.can("view_all") else ask_bay_rules(lane, user.tech_id, text)
+            rules = ask_dealership_rules(dealership, text) if dealership and dealership.others else None
+            if rules is None:
+                with lane.lock:
+                    rules = ask_rules(lane, text) if user.can("view_all") else ask_bay_rules(lane, user.tech_id, text)
             return {**base, "status": "model_unavailable", "source": "rules", "reply": rules["reply"],
                     "note": f"{reason} This answer comes from Foresight's built-in rules, not the language model.",
                     "tools": traces, "pending_actions": pending}
@@ -133,7 +149,7 @@ class Assistant:
         for _ in range(self.settings.max_tool_rounds):
             if _now() > deadline - MIN_CALL_S:
                 return built_in(OUT_OF_TIME)
-            msgs = [{"role": "system", "content": system_prompt(user, store_name, lane, conv.focus)}] + conv.messages
+            msgs = [{"role": "system", "content": system_prompt(user, store_name, lane, conv.focus, dealership)}] + conv.messages
             try:
                 turn = self.provider.chat(msgs, tools, deadline=deadline)
             except ModelUnavailable as e:
@@ -150,8 +166,13 @@ class Assistant:
                 if tc.raw_arguments is not None:
                     result: dict[str, Any] = {"error": f"The arguments for {tc.name} were not valid JSON."}
                 else:
-                    with lane.lock:
+                    # the dealership tool looks at other workshops, so it must not hold this one while it waits for them:
+                    # two admins doing that from different workshops would wait for each other for ever
+                    tool = self.registry.tools.get(tc.name)
+                    with nullcontext() if tool and tool.level == "dealership" else lane.lock:
                         result = self.registry.call(tc.name, tc.arguments, ctx)
+                    if dealership and dealership.others and "workshops" not in result:
+                        result = {"workshop": store_name, **result}
                 traces.append({"name": tc.name, "ok": "error" not in result, "error": result.get("error")})
                 if "pending_action" in result:
                     pending.append(result["pending_action"])
