@@ -54,15 +54,18 @@ class AISettings:
         e = os.environ if env is None else env
         preset = e.get("FORESIGHT_AI_PRESET", "").lower()
         base, model = PRESETS.get(preset, (cls.base_url, cls.model))
+        base = e.get("FORESIGHT_AI_BASE_URL", base).rstrip("/")
+        # Go by the address, not the preset: with only an API key set, Foresight uses Groq and needs its backup model too.
+        backup = FALLBACKS["groq"] if base == PRESETS["groq"][0] else ""
         return cls(
             provider=e.get("FORESIGHT_AI_PROVIDER", "openai_compatible").lower(),
-            base_url=e.get("FORESIGHT_AI_BASE_URL", base).rstrip("/"),
+            base_url=base,
             model=e.get("FORESIGHT_AI_MODEL", model),
             api_key=e.get("FORESIGHT_AI_API_KEY") or None,
             timeout_s=float(e.get("FORESIGHT_AI_TIMEOUT", "30")),
             max_tool_rounds=int(e.get("FORESIGHT_AI_MAX_TOOL_ROUNDS", "6")),
             temperature=float(e.get("FORESIGHT_AI_TEMPERATURE", "0.4")),
-            fallback_model=e.get("FORESIGHT_AI_FALLBACK_MODEL", FALLBACKS.get(preset) or "") or None,
+            fallback_model=e.get("FORESIGHT_AI_FALLBACK_MODEL", backup) or None,
             reasoning_effort=e.get("FORESIGHT_AI_REASONING_EFFORT", "low") or None,
             turn_budget_s=float(e.get("FORESIGHT_AI_TURN_BUDGET", "40")),
         )
