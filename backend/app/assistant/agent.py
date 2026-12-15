@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
 
 from ..auth import ROLE_LABEL, User
@@ -14,11 +15,17 @@ from ..lane import Lane
 from ..timeutil import fmt
 from .config import AISettings
 from .core import Conversations, PendingActions, Registry, ToolContext
-from .providers import LLMProvider, ModelUnavailable, build_provider
+from .providers import MIN_CALL_S, LLMProvider, ModelUnavailable, build_provider
 from .rules import ask_rules
 
 log = logging.getLogger("foresight.assistant")
 MAX_TOOL_RESULT = 7000
+OUT_OF_TIME = "Answering took longer than Foresight allows for one answer."
+
+
+def _now() -> float:
+    """The clock the time budget is measured on (tests replace it)."""
+    return time.monotonic()
 
 ROLE_RULES = {
     "manager": "They can approve changes. To change anything, use a propose_* tool so they get an Apply button.",
@@ -95,19 +102,32 @@ class Assistant:
         ctx = ToolContext(user, lane, conv, self.actions)
         traces: list[dict[str, Any]] = []
         pending: list[dict[str, Any]] = []
+        # every model call, wait and tool of this answer must fit in the budget (see AISettings.turn_budget_s)
+        deadline = _now() + self.settings.turn_budget_s
+        asked_at = len(conv.messages)  # this turn's tool calls and results come after the question
+
+        def built_in(reason: str) -> dict[str, Any]:
+            """The model can't give this answer (unreachable, or out of time): answer from the built-in rules."""
+            if reason == OUT_OF_TIME:
+                # drop this turn's tool calls: some may have no result, which the model would refuse next time
+                del conv.messages[asked_at:]
+            if not traces and conv.messages and conv.messages[-1] == {"role": "user", "content": text}:
+                conv.messages.pop()  # keep history clean so the model doesn't see an unanswered question later
+            log.info("assistant used built-in rules: %s", reason)
+            with lane.lock:
+                rules = ask_rules(lane, text)
+            return {**base, "status": "model_unavailable", "source": "rules", "reply": rules["reply"],
+                    "note": f"{reason} This answer comes from Foresight's built-in rules, not the language model.",
+                    "tools": traces, "pending_actions": pending}
 
         for _ in range(self.settings.max_tool_rounds):
+            if _now() > deadline - MIN_CALL_S:
+                return built_in(OUT_OF_TIME)
             msgs = [{"role": "system", "content": system_prompt(user, store_name, lane, conv.focus)}] + conv.messages
             try:
-                turn = self.provider.chat(msgs, tools)
+                turn = self.provider.chat(msgs, tools, deadline=deadline)
             except ModelUnavailable as e:
-                if not traces and conv.messages and conv.messages[-1] == {"role": "user", "content": text}:
-                    conv.messages.pop()  # keep history clean so the model doesn't see an unanswered question later
-                with lane.lock:
-                    rules = ask_rules(lane, text)
-                return {**base, "status": "model_unavailable", "source": "rules", "reply": rules["reply"],
-                        "note": f"{e} This answer comes from Foresight's built-in rules, not the language model.",
-                        "tools": traces, "pending_actions": pending}
+                return built_in(str(e))
             if not turn.tool_calls:
                 answer = (turn.content or "").strip() or "Sorry, I couldn't put an answer together. Could you ask that another way?"
                 self._finish(conv, answer)
@@ -115,6 +135,8 @@ class Assistant:
             conv.messages.append({"role": "assistant", "content": turn.content or "", "tool_calls": [
                 {"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)}} for tc in turn.tool_calls]})
             for tc in turn.tool_calls:
+                if _now() > deadline:
+                    return built_in(OUT_OF_TIME)  # a tool can't be stopped once started, so don't start another
                 if tc.raw_arguments is not None:
                     result: dict[str, Any] = {"error": f"The arguments for {tc.name} were not valid JSON."}
                 else:

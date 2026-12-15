@@ -205,6 +205,8 @@ To keep everything on your own machine instead, install [Ollama](https://ollama.
 
 Groq's free tier allows a few thousand tokens a minute per model. To stay inside it, Foresight sends only the conversation text between questions (numbers are re-checked with tools each time), asks gpt-oss to keep its reasoning short, and when the limit is hit it waits a few seconds and then answers with the smaller `openai/gpt-oss-20b`. If both are busy, the chat says so and gives a built-in answer.
 
+**One answer has 40 seconds.** Hosted on Vercel, a request is stopped after 60 seconds (`maxDuration` in `vercel.json`), and one answer can take several model calls and tools. So every model call, rate-limit wait and tool of an answer shares a 40-second budget (`FORESIGHT_AI_TURN_BUDGET`). Each model call is given only the time that is left, a rate-limit wait is skipped when there isn't time to ask again afterwards, and no new tool starts once the budget is used up. When it runs out, the chat says so and gives the built-in answer, along with any **Apply** cards already proposed, instead of the request being cut off with no answer. The 20 seconds left over cover a tool that is already running (a plan preview takes a few seconds) and a fresh server copy starting. If the hosting still stops a request, the screen says it took too long rather than showing a bare error code.
+
 ### Demo accounts
 
 | Name | Role | Store |
@@ -245,7 +247,7 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 cd backend && python -m pytest -q
 ```
 
-105 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
+112 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
 
 - learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
 - a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;
@@ -255,7 +257,7 @@ cd backend && python -m pytest -q
 - a new workshop is separate from the others, invite links work once (and only for their email), reset links and password changes sign out other sessions, five wrong passwords pause sign-in, a browser is signed in as one person at a time, signing out lasts through a restart, and demo sign-in opens only the demo accounts;
 - every endpoint needs sign-in, passwords are hashed, tampered or foreign session tokens are refused, a viewer can't change anything, a technician can only report on their own bay, stores can't see each other, admins manage accounts, refusals are audited, and the optimiser preview changes nothing;
 - live updates pick the right method from the settings, a saved change sends Supabase only that something changed, on a channel per workshop that can't be guessed, and Supabase being down never stops a change;
-- the assistant uses live data, keeps context across turns, never changes the plan during a what-if, handles unknown cars, bad arguments, runaway tool loops and rate limits, falls back honestly without a model, gives each role only its tools, and that **Apply** works only for a manager in the same store, only once, and refuses a suggestion that is no longer valid; its conversations and **Apply** buttons work whichever server copy receives the request.
+- the assistant uses live data, keeps context across turns, never changes the plan during a what-if, handles unknown cars, bad arguments, runaway tool loops and rate limits, keeps every answer inside its time budget (each model call capped to the time left, no wait or new tool once it is used up), falls back honestly without a model, gives each role only its tools, and that **Apply** works only for a manager in the same store, only once, and refuses a suggestion that is no longer valid; its conversations and **Apply** buttons work whichever server copy receives the request.
 - impossible times, unusable characters and broken files are refused with a clear message, and can never stop a day from opening
 
 The web app is type-checked by `npm run build` (`tsc -b` runs first).
