@@ -49,9 +49,16 @@ PAGES = """Pages: Today (the dial is the chance every car is on time; lanes per 
 BAY_PAGES = """This technician has one page, My day: the car in their bay with Start and Finished, the cars up next, and Report something (more time, extra work, another part, a late or arrived part, leaving early, or a message to the service manager)."""
 
 
-def _workshops_line(d: Dealership | None) -> str:
+def _workshops_line(d: Dealership | None, text: str) -> str:
     """Tells the model which workshop its facts are about, so it never gives one workshop's numbers as another's."""
-    if d is None or not d.others:
+    if d is None:
+        return ""
+    if d.overview is None:
+        named = d.asked_about(text)
+        return (f"\nThey work at {d.open}, and your tools see only {d.open}. Every result says so. If they ask about the cars, people or numbers "
+                f"of any other workshop, say you can only see {d.open}; never answer with {d.open}'s numbers under another workshop's name."
+                + (f" Their question names {' and '.join(named)}, which is another workshop." if named else ""))
+    if not d.others:
         return ""
     return (f"\nThis screen has {d.open} open, and every tool except get_dealership_overview sees only {d.open}. The dealership also has: "
             f"{', '.join(d.others)}. For a question about one of those, or about all of them, use get_dealership_overview; never answer it with "
@@ -59,7 +66,8 @@ def _workshops_line(d: Dealership | None) -> str:
             "from its name at the top of the screen and ask again. Every result says which workshop it is about.")
 
 
-def system_prompt(user: User, store: str, lane: Lane, focus: dict[str, str], dealership: Dealership | None = None) -> str:
+def system_prompt(user: User, store: str, lane: Lane, focus: dict[str, str], dealership: Dealership | None = None,
+                  question: str = "") -> str:
     focus_line = f"\nThe car discussed most recently is the {focus['car']}; 'it' or 'that car' usually means it." if focus.get("car") else ""
     tech_line = ""
     if user.tech_id and user.tech_id in lane.world.techs:
@@ -68,7 +76,7 @@ def system_prompt(user: User, store: str, lane: Lane, focus: dict[str, str], dea
     rules, pages = (TOOL_RULES, PAGES) if user.can("view_all") else (BAY_TOOL_RULES, BAY_PAGES)
     return f"""You are Ask Foresight, the assistant inside Foresight, a predictive dispatch system for a car dealership's service department ({store} store).
 You are talking with {user.name} ({ROLE_LABEL[user.role]}).{tech_line} {ROLE_RULES[user.role]}
-Workshop time is {fmt(lane.world.clock)}.{focus_line}{_workshops_line(dealership)}
+Workshop time is {fmt(lane.world.clock)}.{focus_line}{_workshops_line(dealership, question)}
 
 You are two things at once:
 1. Foresight's window into today's workshop. Every fact about today (cars, times, risks, technicians, bays, parts, numbers) must come from a tool you call in this turn.
@@ -107,10 +115,10 @@ class Assistant:
 
     def chat(self, user: User, lane: Lane, store_name: str, message: str, conversation_id: str | None,
              dealership: Dealership | None = None) -> dict[str, Any]:
-        """`dealership`: for an admin, what they may ask about their other workshops."""
+        """`dealership`: which workshop this is, its sisters and, for an admin, how to look at them all."""
         conv = self.conversations.get(conversation_id, user)
         try:
-            return self._turn(conv, user, lane, store_name, message, dealership if user.can("dealership") else None)
+            return self._turn(conv, user, lane, store_name, message, dealership)
         finally:
             self.conversations.save(conv)
 
@@ -149,7 +157,7 @@ class Assistant:
         for _ in range(self.settings.max_tool_rounds):
             if _now() > deadline - MIN_CALL_S:
                 return built_in(OUT_OF_TIME)
-            msgs = [{"role": "system", "content": system_prompt(user, store_name, lane, conv.focus, dealership)}] + conv.messages
+            msgs = [{"role": "system", "content": system_prompt(user, store_name, lane, conv.focus, dealership, text)}] + conv.messages
             try:
                 turn = self.provider.chat(msgs, tools, deadline=deadline)
             except ModelUnavailable as e:
@@ -171,7 +179,7 @@ class Assistant:
                     tool = self.registry.tools.get(tc.name)
                     with nullcontext() if tool and tool.level == "dealership" else lane.lock:
                         result = self.registry.call(tc.name, tc.arguments, ctx)
-                    if dealership and dealership.others and "workshops" not in result:
+                    if dealership and "workshops" not in result:
                         result = {"workshop": store_name, **result}
                 traces.append({"name": tc.name, "ok": "error" not in result, "error": result.get("error")})
                 if "pending_action" in result:

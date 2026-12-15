@@ -144,6 +144,22 @@ def test_the_assistant_never_gives_one_workshops_numbers_as_anothers(monkeypatch
         assert "get_dealership_overview" not in tools and "Whitefield" not in messages[0]["content"]
 
 
+def test_one_workshops_staff_are_told_when_they_name_another(monkeypatch):
+    from app import main
+    look = ModelTurn(None, [ToolCall("c", "get_lane_overview", {})])
+    sneaky = ModelTurn(None, [ToolCall("d", "get_dealership_overview", {})])
+    m = Model(look, sneaky, ModelTurn("ok"), look, ModelTurn("ok"))
+    monkeypatch.setattr(main, "assistant", ai.create(AISettings(api_key="x"), m))
+    demo("joel").post("/api/chat", json={"message": "How many cars are at risk at bengaluru north?"})
+    system = m.calls[0][0][0]["content"]
+    assert "your tools see only Whitefield" in system and "names Bengaluru North, which is another workshop" in system
+    own, refused = [json.loads(x["content"]) for x in m.calls[2][0] if x["role"] == "tool"]
+    assert own["workshop"] == "Whitefield" and "not allowed" in refused["error"]
+    demo("meena").post("/api/chat", json={"message": "How is Whitefield doing?"})
+    assert json.loads(m.calls[-1][0][-1]["content"])["workshop"] == "Bengaluru North"
+    assert "names Whitefield, which is another workshop" in m.calls[-1][0][0]["content"]
+
+
 def test_the_built_in_answers_know_the_workshops_apart():
     stores.lane("s01").load_sample()
     stores.lane("s02").load_empty()
@@ -154,7 +170,11 @@ def test_the_built_in_answers_know_the_workshops_apart():
     both = ask(white, "Compare my workshops")
     assert "**Bengaluru North**" in both and "**Whitefield**: no cars booked" in both
     assert "Bengaluru North" not in ask(white, "Which cars are at risk?")  # about the open one, as before
-    assert "Bengaluru North" not in ask(demo("joel"), "How many cars are at risk at Bengaluru North?")
+    # someone who works in one workshop is told so, instead of getting its numbers under the other one's name
+    for who, other, own in (("joel", "Bengaluru North", "Whitefield"), ("neha", "Whitefield", "Bengaluru North"),
+                            ("meena", "Whitefield", "Bengaluru North"), ("sana", "Whitefield", "Bengaluru North")):
+        said = ask(demo(who), f"How many cars are at risk at {other}?")
+        assert f"only see {own}" in said and f"can't tell you about {other}" in said
 
 
 def test_comparing_workshops_never_holds_the_open_one(monkeypatch):

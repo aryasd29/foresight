@@ -207,10 +207,11 @@ class PendingActions:
 # ---------------------------------------------------------------- tools
 @dataclass
 class Dealership:
-    """What an admin may ask about beyond the workshop they have open: the numbers the Dealership page shows."""
+    """Which workshop the answers are about, and the dealership's other ones, so they are never mixed up."""
     open: str                                     # the workshop on this screen
     others: list[str]                             # the dealership's other workshops, by name
-    overview: Callable[[], list[dict[str, Any]]]  # every workshop's day in a few numbers
+    # admins only: every workshop's day in a few numbers, as the Dealership page shows them
+    overview: Callable[[], list[dict[str, Any]]] | None = None
 
     def asked_about(self, text: str) -> list[str]:
         """The other workshops a question names."""
@@ -224,7 +225,7 @@ class ToolContext:
     lane: Lane
     conversation: Conversation
     actions: PendingActions
-    dealership: Dealership | None = None  # admins only
+    dealership: Dealership | None = None
 
     @property
     def sees_all(self) -> bool:

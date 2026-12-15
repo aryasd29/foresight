@@ -151,7 +151,7 @@ The assistant is an open-source language model (OpenAI's open-weight gpt-oss-120
 | Simulate | what if a technician leaves, what if I move a car, what if a part is late, preview a better plan | No: run on a copy of the day |
 | Propose | propose the better plan, propose a recommendation, propose a move, undo moves made by hand | No: puts an **Apply** card in the chat |
 
-Every number in an answer comes from a tool call, so the model can't invent a forecast. An admin can ask about every workshop of the dealership; each number says which workshop it is from, and questions about one car or a change need that workshop open. Only a service manager or admin can press **Apply**, the proposal expires after 15 minutes, and both the proposal and the approval go in the audit trail. Conversations remember context ("and what about the City?"). Each role only gets the tools it is allowed to use: a technician gets the lane overview, find, explain and bay status tools, and those answer only about their own bay.
+Every number in an answer comes from a tool call, so the model can't invent a forecast. An admin can ask about every workshop of the dealership; each number says which workshop it is from, and questions about one car or a change need that workshop open. Everyone else is told it can see only the workshop they work in. Only a service manager or admin can press **Apply**, the proposal expires after 15 minutes, and both the proposal and the approval go in the audit trail. Conversations remember context ("and what about the City?"). Each role only gets the tools it is allowed to use: a technician gets the lane overview, find, explain and bay status tools, and those answer only about their own bay.
 
 If no model is configured or the model can't be reached, the assistant says so plainly and answers common questions from built-in rules, labelled as such. It never pretends.
 
@@ -253,7 +253,7 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 cd backend && python -m pytest -q
 ```
 
-166 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
+167 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
 
 - learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
 - a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;

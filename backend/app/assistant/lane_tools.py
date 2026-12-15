@@ -152,7 +152,7 @@ def build(actions: PendingActions) -> Registry:
     @r.tool("get_dealership_overview", "For an admin: every workshop of the dealership side by side, with each one's cars today, cars at risk, bays, workshop time and service managers. Use it for any question about another workshop, or about all of them. The other tools see only the workshop that is open.", NoArgs, level="dealership")
     def dealership(ctx: ToolContext, a):
         d = ctx.dealership
-        if d is None:
+        if d is None or d.overview is None:
             raise ToolError("The dealership's other workshops can't be looked up here.")
         return {"workshops": [{
                     "workshop": w["name"], "open_on_this_screen": w["name"] == d.open, "cars_today": w["cars"],

@@ -105,10 +105,13 @@ def ask_bay_rules(lane: Lane, tech_id: str | None, message: str) -> dict:
 
 
 def ask_dealership_rules(d: Dealership, message: str) -> dict | None:
-    """An admin asking about another of their workshops, or all of them. None when the question is about the open one,
-    so its cars are never passed off as another workshop's."""
+    """A question about another workshop, or all of them. None when it is about the open one, so its cars are never
+    passed off as another workshop's."""
     t = message.lower()
     named = d.asked_about(message)
+    if d.overview is None:  # everyone but an admin sees one workshop
+        return {"reply": f"I can only see {d.open}, where you work, so I can't tell you about {' or '.join(named)}. Your admin "
+                         "can see every workshop.", "source": "rules"} if named else None
     if not named and not re.search(r"\b(every|each|other|another|which) workshop\b|\bworkshops\b|\bdealership\b", t):
         return None
     lines = []
