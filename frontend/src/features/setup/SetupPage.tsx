@@ -49,7 +49,7 @@ export function SetupPage() {
         <div className="start">
           <b>Use the sample day</b><span>14 bookings across 5 bays, with a late part and a busy afternoon. Best for a first look.</span>
           {confirming === 'sample' ? (
-            <div className="start-confirm"><span>This replaces today's bookings and resets workshop time.</span>
+            <div className="start-confirm"><span>This replaces today's bookings, resets workshop time and turns automatic fixes on.</span>
               <div className="form-actions"><button className="btn" onClick={() => setConfirming(null)}>Cancel</button>
                 <button className="btn btn-primary" disabled={off} onClick={() => { setConfirming(null); startDay('Loading the sample day', api.loadSampleDay, 'Sample day loaded') }}>Replace</button></div></div>
           ) : <button className="btn" disabled={off} onClick={() => setConfirming('sample')}>Load sample day</button>}

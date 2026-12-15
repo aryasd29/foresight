@@ -191,8 +191,11 @@ def _pv(user: User) -> str:
 
 # ---------------------------------------------------------------- sign-in limits
 class Throttle:
-    """Pauses sign-in for an email after too many wrong passwords. With a database the count is kept there,
-    so every copy of the server sees the same count."""
+    """Counts recent events per key and says how long to wait once there are too many: wrong passwords for an
+    email, and how often one visitor may create workshops or ask the assistant. With a database the count is kept
+    there, so every copy of the server sees the same count."""
+
+    KEEP_S = 86400  # every limit shares one table, so rows stay for longer than any limit looks back
 
     def __init__(self, limit: int = 5, window_s: int = 600, db: Database | None = None):
         self.limit, self.window, self.db = limit, window_s, db
@@ -219,9 +222,16 @@ class Throttle:
             if self.db:
                 with self.db.transaction() as c:
                     c.execute("INSERT INTO sign_in_failures (email, at) VALUES (?, ?)", (key, now))
-                    c.execute("DELETE FROM sign_in_failures WHERE at < ?", (now - self.window,))
+                    c.execute("DELETE FROM sign_in_failures WHERE at < ?", (now - self.KEEP_S,))
             else:
                 self._fails.setdefault(key, []).append(now)
+
+    def take(self, key: str) -> int:
+        """Use one turn. Returns 0, or the seconds to wait when the turns are used up."""
+        wait = self.wait_s(key)
+        if not wait:
+            self.fail(key)
+        return wait
 
     def clear(self, key: str) -> None:
         with self._lock:

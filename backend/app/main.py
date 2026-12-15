@@ -9,6 +9,8 @@ which lane they see (see stores.py).
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -50,8 +52,8 @@ _load_env()
 
 from . import assistant as ai  # noqa: E402
 from .audit import AuditTrail  # noqa: E402
-from .auth import (COOKIE, DEMO_IDS, ROLE_LABEL, SESSION_HOURS, User, from_env, hash_password, password_problem,  # noqa: E402
-                   valid_email, verify_password)
+from .auth import (COOKIE, DEMO_IDS, ROLE_LABEL, SESSION_HOURS, Throttle, User, from_env, hash_password,  # noqa: E402
+                   password_problem, valid_email, verify_password)
 from .lane import Lane, LaneError  # noqa: E402
 from .models import (ChatIn, ClockIn, EventIn, HandleIn, InviteIn, JoinIn, LoginIn, MoveIn, NewJob,  # noqa: E402
                      NewTechnician, NewUser, PasswordIn, ReadIn, ResetIn, SettingsIn, SignupIn, TechnicianUpdate,
@@ -71,6 +73,10 @@ audit = AuditTrail(db)
 assistant = ai.create(db=db)
 live = Live(auth.sessions.key)
 stores.on_saved = lambda store_id, rev: live.announce(store_id)
+# The site is public and each assistant question uses the language model's free allowance, so one visitor can't use it
+# all up or fill the database with workshops.
+signup_limit = Throttle(int(os.environ.get("FORESIGHT_SIGNUPS_PER_HOUR", "5")), 3600, db)
+ask_limit = Throttle(int(os.environ.get("FORESIGHT_QUESTIONS_PER_10_MIN", "30")), 600, db)
 # cookies only over https: on by default when hosted on Vercel (always https), off for http://localhost
 SECURE_COOKIE = os.environ.get("FORESIGHT_COOKIE_SECURE", "1" if os.environ.get("VERCEL") else "0").lower() in ("1", "true", "yes")
 # what a technician may report, always about the cars in their own bay (or themselves, for leaving early)
@@ -134,6 +140,20 @@ def _run(user: User, fn, *args):
     return lane.state()
 
 
+def _visitor(request: Request) -> str:
+    """Tells visitors apart by internet address, kept only as a keyed hash. Vercel sets x-real-ip itself, so there it
+    can't be faked; anywhere else the header is ignored."""
+    ip = (request.headers.get("x-real-ip") if os.environ.get("VERCEL") else None) or (request.client.host if request.client else "")
+    return hmac.new(auth.sessions.key, f"visitor:{ip}".encode(), hashlib.sha256).hexdigest()[:24]
+
+
+def _limit(limit: Throttle, key: str, what: str) -> None:
+    wait = limit.take(key)
+    if wait:
+        minutes = max(1, round(wait / 60))
+        raise HTTPException(status_code=429, detail=f"{what} Try again in {minutes} minute{'s' if minutes != 1 else ''}.")
+
+
 view = auth.require("view")
 plan = auth.require("plan")
 setup = auth.require("setup")
@@ -144,6 +164,14 @@ setup = auth.require("setup")
 def health():
     return {"ok": True, "llm": assistant.available, "provider": assistant.provider.name, "model": assistant.provider.model,
             "demo_login": auth.demo_login, "signup": auth.signup}
+
+
+@app.get("/api/keep-awake")
+def keep_awake():
+    """Vercel calls this once a day (`crons` in vercel.json). One small read is enough to stop Supabase pausing a
+    free project nobody has opened for a week."""
+    db.one("SELECT id FROM stores LIMIT 1")
+    return {"ok": True}
 
 
 def _session(request: Request, response: Response, user: User, how: str) -> dict:
@@ -199,6 +227,7 @@ def signup(body: SignupIn, request: Request, response: Response):
         raise HTTPException(status_code=400, detail="Give your name and your workshop's name.")
     if stores.exists(body.workshop):
         raise HTTPException(status_code=400, detail="A workshop with that name already exists. Ask its admin for an invite.")
+    _limit(signup_limit, f"signup:{_visitor(request)}", "Several workshops have just been created from here.")
     sid = stores.create(body.workshop)
     user = auth.users.add(User(id=_new_id(body.email), name=body.name.strip(), email=body.email.strip().lower(),
                                role="admin", store_id=sid, password_hash=hash_password(body.password)))
@@ -555,7 +584,9 @@ def learned(user: User = Depends(view)):
 
 # ------------------------------------------------------------------ Ask Foresight
 @app.post("/api/chat")
-def chat(body: ChatIn, user: User = Depends(auth.require("ask"))):
+def chat(body: ChatIn, request: Request, user: User = Depends(auth.require("ask"))):
+    # per person and per place: several people may share a demo account
+    _limit(ask_limit, f"ask:{user.id}:{_visitor(request)}", "That's a lot of questions in a short time.")
     lane = lane_of(user)
     reply = assistant.chat(user, lane, stores.name(user.store_id), body.message, body.conversation_id)
     for p in reply["pending_actions"]:
