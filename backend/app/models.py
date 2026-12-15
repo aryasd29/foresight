@@ -224,6 +224,10 @@ class SignupIn(Payload):
     workshop: str = Field(..., min_length=2, max_length=60)
 
 
+class StoreIn(Payload):
+    name: str = Field(..., min_length=2, max_length=60)
+
+
 class InviteIn(Payload):
     role: Literal["admin", "manager", "technician", "viewer"]
     tech_id: Optional[str] = None

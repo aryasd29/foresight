@@ -92,7 +92,9 @@ Each change is saved in one transaction: the day, its new activity rows and its 
 
 ### Accounts
 
-- **New workshop:** anyone can create a workshop from the sign-in page and becomes its admin (turn this off with `FORESIGHT_SIGNUP=0`). It starts with the sample day; load your own in Setup.
+- **New workshop:** anyone can create a workshop from the sign-in page and becomes its admin (turn this off with `FORESIGHT_SIGNUP=0`). It starts with its own copy of the sample day, the same made-up cars, technicians and 8:00 AM start as the demo accounts, so there is something to try. Today says so in a banner, **You're looking at a sample day**, with buttons to load your own day in Setup and invite your team, until the workshop loads its own day or the banner is hidden. The demo workshops don't show it.
+- **Each workshop is private.** A new workshop's people, cars and audit trail are seen only by its own members: Vikram, the demo admin, can't see who signed up elsewhere, and its admin can't see Bengaluru North. The sign-up form and the People page say so.
+- **Renaming a workshop:** an admin can rename their own workshop in **People** → **Workshop name** (for a typo, say). The name must differ from every other workshop's, the change goes in the audit trail, and other open screens show it next time they're brought to the front. The two demo workshops keep their names, because the walkthrough relies on them.
 - **Inviting people:** in **People**, an admin makes a one-time invite link for a role (and, for a technician, their bay), optionally for one email address. The person opens it, chooses their name and password, and is signed in. Links expire after 7 days and can be cancelled.
 - **Forgotten passwords:** an admin makes a one-time reset link (24 hours). Using it signs that person out everywhere else.
 - **Change password:** from the account menu. Other devices are signed out; this one carries on.
@@ -247,14 +249,14 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 cd backend && python -m pytest -q
 ```
 
-121 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
+124 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
 
 - learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
 - a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;
 - the database saves a day and opens it again, keeps every update from earlier days, saves each change all or nothing (and drops a failed change from memory), lets two server copies take turns changing one day without losing either change, and moves the old JSON files in once;
 - a full day of disruptions runs through the API, CSV uploads are validated, a saved day survives a restart, and cars moved by hand can be put back exactly where Foresight planned them;
 - technicians' reports reach managers and not themselves or another store, managers' changes reach the technician whose bay they touch, extra work waits for the customer's OK, a car can be started and finished, a part found mid-job keeps the car on the lift, and notifications survive a restart;
-- a new workshop is separate from the others, invite links work once (and only for their email), reset links and password changes sign out other sessions, five wrong passwords pause sign-in, a browser is signed in as one person at a time, signing out lasts through a restart, and demo sign-in opens only the demo accounts;
+- a new workshop is separate from the others, says when it is showing the sample day, and can be renamed only by its admin (never to another workshop's name, and never a demo workshop), invite links work once (and only for their email), reset links and password changes sign out other sessions, five wrong passwords pause sign-in, a browser is signed in as one person at a time, signing out lasts through a restart, and demo sign-in opens only the demo accounts;
 - every endpoint needs sign-in, passwords are hashed, tampered or foreign session tokens are refused, a viewer can't change anything, a technician can only report on their own bay, stores can't see each other, admins manage accounts, refusals are audited, and the optimiser preview changes nothing;
 - live updates pick the right method from the settings, a saved change sends Supabase only that something changed, on a channel per workshop that can't be guessed, and Supabase being down never stops a change;
 - the assistant uses live data, keeps context across turns, never changes the plan during a what-if, handles unknown cars, bad arguments, runaway tool loops and rate limits, keeps every answer inside its time budget (each model call capped to the time left, no wait or new tool once it is used up), falls back honestly without a model, gives each role only its tools, and that **Apply** works only for a manager in the same store, only once, and refuses a suggestion that is no longer valid; its conversations and **Apply** buttons work whichever server copy receives the request;
@@ -311,6 +313,7 @@ Interactive documentation is at http://localhost:8000/docs. The main routes:
 | POST | `/api/whatif` | manager, admin, viewer | Simulate a technician leaving early |
 | POST | `/api/chat`; `/api/assistant/actions/{id}/confirm` or `/reject` | all roles; confirm needs manager or admin | The assistant, and acting on its proposals |
 | GET, POST, PATCH, DELETE | `/api/users` ; GET `/api/audit` | admin | Accounts and the audit trail |
+| PATCH | `/api/store` | admin | Rename your own workshop (not the demo workshops) |
 | GET, POST, DELETE | `/api/invites`; POST `/api/users/{id}/reset-link` | admin | Invite links and password reset links |
 
 ## Limits and next steps

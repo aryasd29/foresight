@@ -26,6 +26,8 @@ export interface LaneState {
   /** changes with every change to the day, so open screens know to fetch it again */
   version: number
   suppliers: string[]
+  /** where today's bookings came from: the made-up sample day, an empty day, or the workshop's own upload */
+  day_kind: 'sample' | 'empty' | 'upload'
 }
 export interface Explanation {
   job_id: string; car?: string; customer?: string; type?: string; bay?: string; technician?: string
@@ -48,7 +50,8 @@ export interface ChatReply { reply: string; source: string; status: string; note
 export type Role = 'admin' | 'manager' | 'technician' | 'viewer'
 export type Permission = 'view' | 'ask' | 'simulate' | 'plan' | 'setup' | 'report_own' | 'users'
 export interface Me { id: string; name: string; email: string; role: Role; role_label: string; store_id: string; tech_id: string | null; permissions: Permission[] }
-export interface Session { user: Me; store: { id: string; name: string } }
+/** `demo`: one of the built-in demo workshops (Bengaluru North, Whitefield), which keep their names */
+export interface Session { user: Me; store: { id: string; name: string; demo: boolean } }
 export interface DemoAccount { id: string; name: string; role: Role; role_label: string; store: string }
 export interface Health { ok: boolean; llm: boolean; provider: string; model: string; demo_login: boolean; signup: boolean }
 export interface AuditRow { at: number; store: string; user: string | null; action: string; detail: string }

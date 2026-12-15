@@ -54,7 +54,8 @@ export function SignUpForm() {
         <span className="form-note">{PW_NOTE}</span></div>
       {error && <p className="inline-error" role="alert">{error}</p>}
       <button className="btn btn-primary btn-lg" disabled={busy}>Create workshop</button>
-      <p className="form-note">You become its admin. It starts with a sample day you can try things on; load your own bookings and technicians in Setup, then invite your team from People.</p>
+      <p className="form-note">You become its admin. Your workshop is separate from every other one: its people, cars and day are seen only by the people you invite, and other workshops' admins can't see you.</p>
+      <p className="form-note">It starts with a made-up sample day, the same one the demo accounts use, so you can try things straight away. Load your own bookings and technicians in Setup, then invite your team from People.</p>
     </form>
   )
 }

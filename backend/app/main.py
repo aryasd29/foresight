@@ -56,7 +56,7 @@ from .auth import (COOKIE, DEMO_IDS, ROLE_LABEL, SESSION_HOURS, Throttle, User, 
                    password_problem, valid_email, verify_password)
 from .lane import Lane, LaneError  # noqa: E402
 from .models import (ChatIn, ClockIn, EventIn, HandleIn, InviteIn, JoinIn, LoginIn, MoveIn, NewJob,  # noqa: E402
-                     NewTechnician, NewUser, PasswordIn, ReadIn, ResetIn, SettingsIn, SignupIn, TechnicianUpdate,
+                     NewTechnician, NewUser, PasswordIn, ReadIn, ResetIn, SettingsIn, SignupIn, StoreIn, TechnicianUpdate,
                      UserUpdate, WhatIfIn)
 from .db import Database, connect, import_files  # noqa: E402
 from .live import Live  # noqa: E402
@@ -181,7 +181,7 @@ def _session(request: Request, response: Response, user: User, how: str) -> dict
     response.set_cookie(COOKIE, auth.sessions.issue(user), httponly=True, samesite="lax", secure=SECURE_COOKIE,
                         max_age=SESSION_HOURS * 3600, path="/")
     audit.record(user.store_id, user.name, "signed in", how)
-    return {"user": user.public(), "store": {"id": user.store_id, "name": stores.name(user.store_id)}}
+    return {"user": user.public(), "store": stores.info(user.store_id)}
 
 
 @app.post("/api/auth/login")
@@ -339,7 +339,7 @@ def logout(request: Request, response: Response):
 
 @app.get("/api/auth/me")
 def me(user: User = Depends(auth.current_user)):
-    return {"user": user.public(), "store": {"id": user.store_id, "name": stores.name(user.store_id)}}
+    return {"user": user.public(), "store": stores.info(user.store_id)}
 
 
 # ------------------------------------------------------------------ the lane
@@ -618,6 +618,24 @@ def reject_action(action_id: str, user: User = Depends(auth.current_user)):
 
 # ------------------------------------------------------------------ accounts (admin)
 admin = auth.require("users")
+
+
+@app.patch("/api/store")
+def rename_store(body: StoreIn, user: User = Depends(auth.require("users"))):
+    """An admin renames their own workshop. The demo workshops keep their names, which the walkthrough relies on."""
+    if stores.info(user.store_id)["demo"]:
+        raise HTTPException(status_code=403, detail="The demo workshops keep their names. Create your own workshop to rename it.")
+    old, new = stores.name(user.store_id), body.name.strip()
+    if len(new) < 2:
+        raise HTTPException(status_code=400, detail="Give the workshop a name of at least 2 characters.")
+    if new != old:
+        try:
+            stores.rename(user.store_id, new)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        audit.record(user.store_id, user.name, "renamed workshop", f"{old} to {new}")
+        live.announce(user.store_id, "accounts")
+    return {"user": user.public(), "store": stores.info(user.store_id)}
 
 
 @app.get("/api/users")

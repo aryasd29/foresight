@@ -4,6 +4,7 @@ import { ActivityFeed } from './ActivityFeed'
 import { Attention } from './Attention'
 import { Cluster } from './Cluster'
 import { Lanes } from './Lanes'
+import { SampleDayNotice } from './SampleDayNotice'
 
 const MANAGER: Step[] = [
   { title: 'Check the cars at risk', text: 'The At risk list shows which cars may miss their pickup time, why, and a suggested fix.' },
@@ -22,6 +23,7 @@ export function TodayPage() {
   const { can } = useAuth()
   return (
     <>
+      <SampleDayNotice />
       <GettingStarted id={can('plan') ? 'manager' : 'viewer'} steps={can('plan') ? MANAGER : VIEWER} />
       <Cluster />
       <div className="today-grid">

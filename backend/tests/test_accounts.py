@@ -162,3 +162,50 @@ def test_demo_sign_in_only_opens_the_demo_accounts():
     assert me["user"]["id"] not in listed and {"neha", "meena", "vikram"} <= listed
     r = TestClient(app).post(f"/api/auth/demo/{me['user']['id']}")
     assert r.status_code == 404  # a real account can't be opened with one click
+
+
+def _new_workshop(name: str) -> TestClient:
+    c = TestClient(app)
+    r = c.post("/api/auth/signup", json={"name": "Asha K", "email": fresh_email(), "password": "garage-2026", "workshop": name})
+    assert r.status_code == 200, r.text
+    return c
+
+
+def test_screens_can_tell_a_sample_day_and_a_demo_workshop():
+    c = _new_workshop(f"Sample Check {next(_n)}")
+    assert c.get("/api/auth/me").json()["store"]["demo"] is False
+    assert c.get("/api/state").json()["day_kind"] == "sample"
+    assert c.post("/api/day/empty").json()["day_kind"] == "empty"
+    csv = "ro_number,car,customer,job_type,appointment,promised\nRO-1,Swift,Ravi,oil,09:00,11:00\n"
+    r = c.post("/api/day/upload", files={"bookings": ("day.csv", csv, "text/csv")})
+    assert r.status_code == 200, r.text
+    assert r.json()["day_kind"] == "upload"
+    assert signed_in("vikram").get("/api/auth/me").json()["store"]["demo"] is True
+
+
+def test_a_day_saved_before_day_kind_existed_is_still_known_as_sample():
+    from app.lane import Lane
+    from app.main import stores
+    old = Lane(learned=stores._learned).snapshot()
+    del old["day_kind"]
+    lane = Lane(learned=stores._learned)
+    lane.load_empty()
+    lane.restore(old)
+    assert lane.day_kind == "sample"
+
+
+def test_an_admin_renames_their_own_workshop():
+    first = f"Bannerghatta Sevice {next(_n)}"
+    c = _new_workshop(first)
+    fixed = first.replace("Sevice", "Service")
+    r = c.patch("/api/store", json={"name": f"  {fixed} "})
+    assert r.status_code == 200, r.text
+    assert r.json()["store"]["name"] == fixed and c.get("/api/auth/me").json()["store"]["name"] == fixed
+    assert any(a["action"] == "renamed workshop" for a in c.get("/api/audit").json())
+    # another workshop's name, in any case, is refused
+    taken = c.patch("/api/store", json={"name": "bengaluru north"})
+    assert taken.status_code == 400 and "already has that name" in taken.json()["detail"]
+    # the demo workshops keep their names, and only admins may rename
+    assert signed_in("vikram").patch("/api/store", json={"name": "Elsewhere"}).status_code == 403
+    assert signed_in("neha").patch("/api/store", json={"name": "Elsewhere"}).status_code == 403
+    assert signed_in("vikram").get("/api/auth/me").json()["store"]["name"] == "Bengaluru North"

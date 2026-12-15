@@ -17,6 +17,8 @@ DEFAULT_STORES = [
     {"id": "s01", "name": "Bengaluru North", "start": "sample"},
     {"id": "s02", "name": "Whitefield", "start": "empty"},
 ]
+# the demo workshops: the README's walkthrough and the demo accounts depend on them, so they keep their names
+DEMO_STORE_IDS = frozenset(m["id"] for m in DEFAULT_STORES)
 
 
 class Stores:
@@ -51,6 +53,19 @@ class Stores:
 
     def exists(self, name: str) -> bool:
         return self.db.one("SELECT 1 FROM stores WHERE lower(trim(name)) = ?", (name.strip().lower(),)) is not None
+
+    def rename(self, store_id: str, name: str) -> None:
+        """Give a workshop a new name. Raises ValueError if another workshop already has it."""
+        with self._lock, self.db.transaction() as c:
+            taken = c.execute("SELECT 1 FROM stores WHERE lower(trim(name)) = ? AND id <> ?",
+                              (name.strip().lower(), store_id)).fetchone()
+            if taken:
+                raise ValueError("Another workshop already has that name.")
+            c.execute("UPDATE stores SET name = ? WHERE id = ?", (name.strip(), store_id))
+
+    def info(self, store_id: str) -> dict:
+        """What the screens show about a workshop."""
+        return {"id": store_id, "name": self.name(store_id), "demo": store_id in DEMO_STORE_IDS}
 
     def name(self, store_id: str) -> str:
         r = self.db.one("SELECT name FROM stores WHERE id = ?", (store_id,))
