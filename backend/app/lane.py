@@ -1248,6 +1248,12 @@ class Lane:
                 "expected_late": fc["expected_late"], "blocked_hours": fc["expected_blocked_hours"],
                 "p_all_on_time": fc["p_all_on_time"]}
 
+    def overview(self) -> dict:
+        """The day in a few numbers, for an admin looking at every workshop at once."""
+        with self.lock:
+            return {"clock": self.world.clock, "day_kind": self.day_kind, "bays": len(self.world.techs),
+                    "cars": len(self.world.jobs), **self._kpis(self.fc)}
+
     def state(self) -> dict:
         with self.lock:
             w = self.world

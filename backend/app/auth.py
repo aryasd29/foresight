@@ -51,6 +51,7 @@ PERMISSIONS: dict[str, set[str]] = {
     "setup": {"admin", "manager"},            # bookings, technicians, load a day
     "report_own": {"admin", "manager", "technician"},  # report overruns and parts on a job
     "users": {"admin"},                       # manage accounts and roles
+    "dealership": {"admin"},                  # open, add and close any workshop of the dealership, not just one
 }
 
 
@@ -59,6 +60,8 @@ class User(BaseModel):
     name: str
     email: str
     role: str
+    # the workshop they work in. An admin covers the whole dealership: for them this is the workshop the screen
+    # making the request has open (see Auth.current_user), or the one their account was made in.
     store_id: str
     tech_id: str | None = None
     password_hash: str = ""
@@ -374,6 +377,8 @@ class Auth:
         self.links = links
         self.signup = signup
         self.throttle = throttle or Throttle()
+        # (the workshop an admin's account was made in, the one they ask to open) -> is it the same dealership?
+        self.may_open: Callable[[str, str], bool] = lambda mine, other: False
 
     def session_user(self, token: str | None) -> User | None:
         data = self.sessions.read(token)
@@ -386,7 +391,19 @@ class Auth:
         user = self.session_user(request.cookies.get(COOKIE))
         if user is None:
             raise HTTPException(status_code=401, detail="Please sign in.")
-        return user
+        return self._at_workshop(user, request)
+
+    def _at_workshop(self, user: User, request: Request) -> User:
+        """An admin runs every workshop of the dealership and each of their screens has one open, named in the
+        X-Workshop header (the live connection can't send headers, so it uses ?workshop=). It belongs to the
+        screen, not the account, so one laptop changing workshop never changes another's. Everyone else is always
+        in their own workshop, whatever a request says."""
+        asked = request.headers.get("x-workshop") or request.query_params.get("workshop")
+        if not asked or asked == user.store_id or not user.can("dealership"):
+            return user
+        if not self.may_open(user.store_id, asked):
+            raise HTTPException(status_code=410, detail="That workshop isn't in your dealership, or it has been closed.")
+        return user.model_copy(update={"store_id": asked})
 
     def require(self, permission: str) -> Callable[..., User]:
         def dep(user: User = Depends(self.current_user)) -> User:

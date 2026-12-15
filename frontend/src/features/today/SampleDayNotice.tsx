@@ -26,7 +26,7 @@ export function SampleDayNotice() {
         </div>
       </header>
       <p>
-        {store.name} is your own workshop, and no other workshop can see it. To give you something to try, it starts
+        {store.name} is your own workshop, and no other dealership can see it. To give you something to try, it starts
         with the same made-up cars, technicians and 8:00 AM start as the demo accounts. Nothing here is real, and
         changes you make don't affect anyone else.
         {can('setup')

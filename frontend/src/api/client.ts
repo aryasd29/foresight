@@ -1,17 +1,38 @@
-import type { AuditRow, ChatReply, Compare, DemoAccount, Explanation, Health, Invite, LaneState, Learned, LinkInfo, LiveConfig, Me, Notices, PlanPreview, PendingAction, Pulse, Session } from '../types'
+import type { AuditRow, ChatReply, Compare, DemoAccount, Explanation, Health, Invite, LaneState, Learned, LinkInfo, LiveConfig, Me, Notices, PlanPreview, PendingAction, Pulse, Session, Store, WorkshopSummary } from '../types'
 
 /** Called when the server says the session has ended, so the app can show the sign-in page. */
 let onSignedOut: (() => void) | null = null
 export const setSignedOutHandler = (fn: (() => void) | null) => { onSignedOut = fn }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+/** Called when the workshop this screen has open was closed, or isn't in this admin's dealership. */
+let onWorkshopGone: (() => void) | null = null
+export const setWorkshopGoneHandler = (fn: (() => void) | null) => { onWorkshopGone = fn }
+
+/* The workshop this screen has open. Every request names it, so an admin's action always lands in the workshop they
+   are looking at, even with another one open in the next tab. The server ignores it for everyone but admins, who may
+   only name their own dealership's workshops. Kept per tab; a new tab starts from the one used last. */
+const WORKSHOP = 'foresight-workshop'
+const stored = () => { try { return sessionStorage.getItem(WORKSHOP) ?? localStorage.getItem(WORKSHOP) } catch { return null } }
+let workshop: string | null = stored()
+export const openWorkshopId = () => workshop
+export function setWorkshop(id: string) {
+  workshop = id
+  try { sessionStorage.setItem(WORKSHOP, id); localStorage.setItem(WORKSHOP, id) } catch { /* private mode */ }
+}
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status = 0) { super(message) }
+}
+
+async function call<T>(path: string, init?: RequestInit, at: string | null = workshop): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`/api${path}`, { credentials: 'same-origin', ...init })
+    res = await fetch(`/api${path}`, { credentials: 'same-origin', ...init, headers: { ...init?.headers, ...(at ? { 'X-Workshop': at } : {}) } })
   } catch {
-    throw new Error('The Foresight server is not responding. Check that it is still running.')
+    throw new ApiError('The Foresight server is not responding. Check that it is still running.')
   }
   if (res.status === 401 && !path.startsWith('/auth/')) onSignedOut?.()
+  if (res.status === 410) onWorkshopGone?.()
   if (!res.ok) {
     // a hosting timeout (Vercel stops a request after 60 seconds) comes back as 502 or 504 with no message of ours
     let msg = res.status === 504 || res.status === 502
@@ -22,7 +43,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
       if (typeof body.detail === 'string') msg = body.detail
       else if (Array.isArray(body.detail)) msg = body.detail.map((d: { msg: string }) => d.msg).join('; ')
     } catch { /* keep the default message */ }
-    throw new Error(msg)
+    throw new ApiError(msg, res.status)
   }
   return res.json() as Promise<T>
 }
@@ -35,7 +56,8 @@ export const api = {
   state: () => call<LaneState>('/state'),
   health: () => call<Health>('/health'),
 
-  me: () => call<Session>('/auth/me'),
+  /** who is signed in, and the workshop this screen has open (or `at`, to open another) */
+  me: (at?: string) => call<Session>('/auth/me', undefined, at),
   login: (email: string, password: string) => call<Session>('/auth/login', json('POST', { email, password })),
   demoAccounts: () => call<DemoAccount[]>('/auth/demo-accounts'),
   demoLogin: (id: string) => call<Session>(`/auth/demo/${id}`, json('POST')),
@@ -58,6 +80,9 @@ export const api = {
   cancelInvite: (id: string) => call<{ ok: boolean }>(`/invites/${id}`, { method: 'DELETE' }),
   resetLink: (uid: string) => call<{ path: string; expires: number; name: string }>(`/users/${uid}/reset-link`, json('POST')),
 
+  workshops: () => call<WorkshopSummary[]>('/workshops'),
+  addWorkshop: (name: string, start: 'sample' | 'empty') => call<Store>('/workshops', json('POST', { name, start })),
+  closeWorkshop: (id: string) => call<{ ok: boolean }>(`/workshops/${id}`, { method: 'DELETE' }),
   renameStore: (name: string) => call<Session>('/store', json('PATCH', { name })),
   users: () => call<Me[]>('/users'),
   addUser: (u: Record<string, unknown>) => call<Me>('/users', json('POST', u)),

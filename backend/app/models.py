@@ -228,6 +228,11 @@ class StoreIn(Payload):
     name: str = Field(..., min_length=2, max_length=60)
 
 
+class WorkshopIn(Payload):
+    name: str = Field(..., min_length=2, max_length=60)
+    start: Literal["sample", "empty"] = "sample"
+
+
 class InviteIn(Payload):
     role: Literal["admin", "manager", "technician", "viewer"]
     tech_id: Optional[str] = None
@@ -254,3 +259,4 @@ class PasswordIn(Payload):
 class UserUpdate(Payload):
     role: Optional[Literal["admin", "manager", "technician", "viewer"]] = None
     tech_id: Optional[str] = None
+    store_id: Optional[str] = Field(None, max_length=40)  # move them to another workshop of the dealership

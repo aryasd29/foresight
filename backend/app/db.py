@@ -9,7 +9,8 @@ for Postgres in one place, `_to_postgres`.
 
 What is kept where
 ------------------
-* stores, users, links, audit  - one row per workshop, account, invite or reset link, audit entry
+* stores, users, links, audit  - one row per workshop, account, invite or reset link, audit entry. Workshops with
+              the same `dealer_id` belong to one dealership; `closed` is when its admin closed a workshop
 * days      - each workshop's current day (bays, cars, plan), saved as one JSON document, because the
               forecast and the optimiser work on it in memory as a whole. `rev` goes up with every save, so
               a server copy can tell when another one has changed the day.
@@ -82,6 +83,13 @@ SCHEMA = [
     CREATE TABLE pending_actions (
         id TEXT PRIMARY KEY, store_id TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL, created REAL NOT NULL);
     """,
+    # version 4: workshops belong to a dealership. The two demo workshops share one; every other workshop that
+    # already exists becomes a dealership of its own, so nobody can suddenly see somebody else's.
+    """
+    ALTER TABLE stores ADD COLUMN dealer_id TEXT;
+    ALTER TABLE stores ADD COLUMN closed REAL;
+    UPDATE stores SET dealer_id = CASE WHEN id = 's02' THEN 's01' ELSE id END;
+    """,
 ]
 
 # The same tables for Postgres. Times are DOUBLE PRECISION (Postgres's REAL is too coarse for a timestamp).
@@ -141,6 +149,12 @@ PG_SCHEMA = [
             END IF;
         END LOOP;
     END $$;
+    """,
+    # version 2: the same as version 4 above
+    """
+    ALTER TABLE stores ADD COLUMN dealer_id TEXT;
+    ALTER TABLE stores ADD COLUMN closed DOUBLE PRECISION;
+    UPDATE stores SET dealer_id = CASE WHEN id = 's02' THEN 's01' ELSE id END;
     """,
 ]
 
@@ -446,8 +460,9 @@ def import_files(db: Database, data_dir: Path) -> list[str]:
 
     with db.transaction() as c:
         if (stores := read("stores.json")) is not None:
-            c.executemany("INSERT OR IGNORE INTO stores (id, name, start, created) VALUES (?, ?, ?, ?)",
-                          [(s["id"], s["name"], s.get("start", "sample"), now) for s in stores])
+            c.executemany("INSERT OR IGNORE INTO stores (id, name, start, created, dealer_id) VALUES (?, ?, ?, ?, ?)",
+                          [(s["id"], s["name"], s.get("start", "sample"), now, "s01" if s["id"] == "s02" else s["id"])
+                           for s in stores])
             done.append("stores.json")
         if (users := read("users.json")) is not None:
             c.executemany("INSERT OR IGNORE INTO users (id, store_id, email, name, role, tech_id, password_hash, created)"

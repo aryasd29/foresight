@@ -22,6 +22,20 @@
 .noshow b { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 600; line-height: 1; letter-spacing: 0; }
 .noshow span { color: var(--muted); font-size: var(--text-md); }
 
+/* Dealership: every workshop side by side */
+.shops { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--s4); }
+.shop { display: grid; gap: var(--s4); align-content: start; }
+.shop .card-head { margin-bottom: 0; }
+.shop .tag { margin-left: 0; }
+.shop-risk { color: var(--late); }
+.shop-who { display: grid; font-size: var(--text-sm); }
+.shop-who div { display: flex; justify-content: space-between; gap: var(--s4); padding: 8px 0; border-top: 1px solid var(--line); }
+.shop-who div:first-child { border-top: 0; }
+.shop-who dt { color: var(--muted); white-space: nowrap; }
+.shop-who dd { text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.shop-missing { color: var(--watch); }
+.shop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+
 /* Setup: three ways to start a day */
 .starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: var(--s4); align-items: start; }
 .start { display: grid; gap: var(--s2); align-content: start; padding: 22px 24px; text-align: left; background: var(--surface); border: 1px solid var(--card-line); border-radius: var(--r-lg); color: var(--ink); transition: border-color 0.15s; }

@@ -1,5 +1,5 @@
 import { RealtimeClient } from '@supabase/realtime-js'
-import { api } from '../api/client'
+import { api, openWorkshopId } from '../api/client'
 import type { LiveConfig } from '../types'
 
 export type LiveStatus = 'connecting' | 'live' | 'offline'
@@ -43,7 +43,8 @@ function viaStream(h: LiveHandlers): () => void {
   let retry: ReturnType<typeof setTimeout> | undefined
   let closed = false
   const connect = () => {
-    es = new EventSource('/api/stream')
+    const at = openWorkshopId()  // this connection can't carry the header the other requests do
+    es = new EventSource(`/api/stream${at ? `?workshop=${encodeURIComponent(at)}` : ''}`)
     es.onopen = () => h.onStatus('live')
     es.onmessage = ev => {
       h.onStatus('live')

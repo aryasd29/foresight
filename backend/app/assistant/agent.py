@@ -29,7 +29,7 @@ def _now() -> float:
 
 ROLE_RULES = {
     "manager": "They can approve changes. To change anything, use a propose_* tool so they get an Apply button.",
-    "admin": "They can approve changes. To change anything, use a propose_* tool so they get an Apply button.",
+    "admin": "They run the whole dealership, which may have several workshops. Your tools see only the workshop they have open, the one named above. If they ask about another of their workshops, say so and tell them to open it, from the workshop name at the top of the screen or the Dealership page, then ask again. They can approve changes. To change anything, use a propose_* tool so they get an Apply button.",
     "viewer": "They have view-only access: look things up and run what-ifs, but never propose changes. If they want one, say a service manager must approve it.",
     "technician": "They are a technician and may see only their own bay, so your tools return only the cars in it. If they ask about another bay, another technician, a customer who isn't theirs or the whole workshop, say that a service manager can tell them. You cannot simulate or change anything for them.",
 }
@@ -44,7 +44,7 @@ BAY_TOOL_RULES = """- Use as many tools as you need. For "why is X late?" use ex
 - Small talk and personal chat need no tools: reply naturally, like a person would. Only mention the workshop if it's relevant.
 - You never change anything yourself. If they need more time, another part or to leave early, tell them to use Report something on My day, which tells the service manager at once."""
 
-PAGES = """Pages: Today (the dial is the chance every car is on time; lanes per technician; Needs your attention; Optimise today's plan; Report a problem), Cars (every car and its risk), Workshop (the floor in 3D), Insights (what Foresight learned and the difference it made), Setup (bookings and technicians), My day (a technician's own bay), People (admins manage accounts and see the audit trail). +15 min and +1 h move the workshop clock for the demo."""
+PAGES = """Pages: Today (the dial is the chance every car is on time; lanes per technician; Needs your attention; Optimise today's plan; Report a problem), Cars (every car and its risk), Workshop (the floor in 3D), Insights (what Foresight learned and the difference it made), Setup (bookings and technicians), My day (a technician's own bay), Dealership (admins see every workshop at once, open one or add one), People (admins manage accounts and see the audit trail). +15 min and +1 h move the workshop clock for the demo."""
 BAY_PAGES = """This technician has one page, My day: the car in their bay with Start and Finished, the cars up next, and Report something (more time, extra work, another part, a late or arrived part, leaving early, or a message to the service manager)."""
 
 

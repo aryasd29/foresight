@@ -104,7 +104,6 @@ def test_admin_manages_accounts_in_own_store(manager):
     assert a.post("/api/users", json={"name": "T", "email": "t@bnmotors.in", "role": "technician", "password": "long-enough-pw"}).status_code == 400
     assert a.patch(f"/api/users/{uid}", json={"role": "manager"}).json()["role"] == "manager"
     assert a.patch("/api/users/vikram", json={"role": "viewer"}).status_code == 400
-    assert a.patch("/api/users/joel", json={"role": "viewer"}).status_code == 404  # other store
     c = TestClient(app)
     assert c.post("/api/auth/login", json={"email": "farah@bnmotors.in", "password": "long-enough-pw"}).status_code == 200
     assert a.delete(f"/api/users/{uid}").status_code == 200

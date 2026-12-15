@@ -27,7 +27,7 @@ export function AccountMenu() {
       </button>
       {shown && (
         <div className="menu" role="menu">
-          <div className="menu-who"><b>{me.name}</b><span>{me.role_label} · {session!.store.name}</span><span>{me.email}</span></div>
+          <div className="menu-who"><b>{me.name}</b><span>{me.role_label} · {session!.workshops.length > 1 ? 'All workshops' : session!.store.name}</span><span>{me.email}</span></div>
           <button role="menuitem" onClick={pick(toggleTheme)}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />{theme === 'dark' ? 'Day mode' : 'Night mode'}</button>
           <button role="menuitem" onClick={pick(() => open({ kind: 'password' }))}><Icon name="key" size={16} />Change password</button>
           <button role="menuitem" onClick={pick(() => signOut())}><Icon name="logout" size={16} />Sign out</button>

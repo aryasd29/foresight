@@ -41,10 +41,10 @@ Reproduce it with `cd backend && python -m scripts.demo_day`. It replays the fiv
 |---|---|---|
 | **Service manager** | Today | Optimise the plan, apply fixes, move cars and undo those moves, move the workshop clock, report any problem, set up the day, approve the assistant's suggestions, answer technicians' reports, message a technician |
 | **Technician** | My day | See their own bay and queue, and nothing about anyone else's; start and finish cars; report a job needing more time, extra work that needs the customer's OK, another part needed, a late or arrived part, having to leave early, or anything else as a message. Only for cars in their own bay |
-| **Admin** | Today, People | Everything a manager can, plus invite people, make password reset links, change roles and read the audit trail |
+| **Admin** | Dealership | Runs the whole dealership: sees every workshop at once, opens any of them, adds workshops, and decides who works in each. In the workshop they have open, everything a manager can, plus invite people, make password reset links, change roles and read the audit trail |
 | **View only** | Today | See the whole workshop's day and run what-ifs; change nothing |
 
-Roles are enforced on the server for every request. The interface hides what a role can't do, but hiding a button is never the only protection: a technician's screen is only ever sent the cars, customers and forecast for their own bay, so other bays, colleagues' speeds, Insights and the activity log never leave the server. The same goes for what the assistant can look up for them. If a car moves to another bay, the technician who had it is told where it went. Each dealership store has its own day, so a manager at Whitefield never sees or changes Bengaluru North.
+Roles are enforced on the server for every request. The interface hides what a role can't do, but hiding a button is never the only protection: a technician's screen is only ever sent the cars, customers and forecast for their own bay, so other bays, colleagues' speeds, Insights and the activity log never leave the server. The same goes for what the assistant can look up for them. If a car moves to another bay, the technician who had it is told where it went. Each workshop has its own day, so a manager at Whitefield never sees or changes Bengaluru North. Only an admin covers more than one workshop, and only their own dealership's.
 
 ### Notifications and live updates
 
@@ -77,7 +77,7 @@ On your own computer everything is kept in one SQLite database, `backend/data/fo
 
 | Table | Holds |
 |---|---|
-| `stores` | Each workshop |
+| `stores` | Each workshop, the dealership it belongs to, and when it was closed (if it was) |
 | `users` | Accounts (emails are unique, whatever their case; passwords only as hashes) |
 | `links` | Invite and reset links (only as hashes), kept after use as a record |
 | `days` | Each workshop's current day: bays, cars, plan, and a number that goes up with every save |
@@ -92,10 +92,14 @@ Each change is saved in one transaction: the day, its new activity rows and its 
 
 ### Accounts
 
-- **New workshop:** anyone can create a workshop from the sign-in page and becomes its admin (turn this off with `FORESIGHT_SIGNUP=0`). It starts with its own copy of the sample day, the same made-up cars, technicians and 8:00 AM start as the demo accounts, so there is something to try. Today says so in a banner, **You're looking at a sample day**, with buttons to load your own day in Setup and invite your team, until the workshop loads its own day or the banner is hidden. The demo workshops don't show it.
-- **Each workshop is private.** A new workshop's people, cars and audit trail are seen only by its own members: Vikram, the demo admin, can't see who signed up elsewhere, and its admin can't see Bengaluru North. The sign-up form and the People page say so.
-- **Renaming a workshop:** an admin can rename their own workshop in **People** → **Workshop name** (for a typo, say). The name must differ from every other workshop's, the change goes in the audit trail, and other open screens show it next time they're brought to the front. The two demo workshops keep their names, because the walkthrough relies on them.
-- **Inviting people:** in **People**, an admin makes a one-time invite link for a role (and, for a technician, their bay), optionally for one email address. The person opens it, chooses their name and password, and is signed in. Links expire after 7 days and can be cancelled.
+- **New dealership:** anyone can set one up from the sign-in page, with its first workshop, and becomes its admin (turn this off with `FORESIGHT_SIGNUP=0`). The workshop starts with its own copy of the sample day, the same made-up cars, technicians and 8:00 AM start as the demo accounts, so there is something to try. Today says so in a banner, **You're looking at a sample day**, with buttons to load your own day in Setup and invite your team, until the workshop loads its own day or the banner is hidden. The demo workshops don't show it.
+- **The admin is the dealership.** A dealership has one or more workshops, and its admins run all of them. **Dealership** shows every workshop side by side (cars, cars at risk, who manages it) and adds another; the workshop's name at the top of every page switches between them. Managers, technicians and viewers work in one workshop and never see the others.
+- **Which workshop is open belongs to the screen, not the account.** Two laptops, or two tabs, signed in as the same admin can show different workshops. Every request names the workshop on that screen, so a change always lands in the one being looked at, and the server checks each time that it belongs to the admin's dealership.
+- **Dealerships are private.** One dealership's workshops, people, cars and audit trails are never seen by another: Vikram, the demo admin, runs Bengaluru North and Whitefield but can't see who signed up elsewhere, and those dealerships can't see the demo one. The sign-up form and the People page say so.
+- **Who works where:** in **People**, an admin can move someone to another of the dealership's workshops. A technician who moves is given a new bay there.
+- **Closing a workshop:** once nobody works there, an admin can close it on the **Dealership** page. It leaves the list and its invites stop working; its records stay in the database. The demo workshops, and a dealership's only workshop, can't be closed.
+- **Renaming a workshop:** an admin can rename the workshop they have open in **People** → **Workshop name** (for a typo, say). The name must differ from every other workshop's, the change goes in the audit trail, and other open screens show it next time they're brought to the front. The two demo workshops keep their names, because the walkthrough relies on them.
+- **Inviting people:** in **People**, an admin makes a one-time invite link to the open workshop for a role (and, for a technician, their bay), optionally for one email address. The person opens it, chooses their name and password, and is signed in. Links expire after 7 days and can be cancelled.
 - **Forgotten passwords:** an admin makes a one-time reset link (24 hours). Using it signs that person out everywhere else.
 - **Change password:** from the account menu. Other devices are signed out; this one carries on.
 - **One person per browser:** as on any website, every tab of a browser shares one sign-in. Signing out in one tab signs out all of them at once; signing in as someone else ends the previous session, and any other open tab says so and moves to the new account instead of carrying on as the old one. To show two people side by side on one computer, use a normal window and a private window, or two devices.
@@ -211,11 +215,11 @@ Groq's free tier allows a few thousand tokens a minute per model. To stay inside
 
 ### Demo accounts
 
-| Name | Role | Store |
+| Name | Role | Workshop |
 |---|---|---|
 | Neha Rao | Service manager | Bengaluru North |
 | Meena | Technician (Bay 2) | Bengaluru North |
-| Vikram S | Admin | Bengaluru North |
+| Vikram S | Admin | The whole dealership: Bengaluru North and Whitefield |
 | Sana M | View only | Bengaluru North |
 | Joel D | Service manager | Whitefield |
 
@@ -239,7 +243,7 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 6. **Report a problem** → *A car walked in*: Ioniq 5, EV diagnostics, promised 12:30 PM, urgent. Only Ravi works on EVs; watch the plan adjust and the cars drive to new places on **Workshop**.
 7. Open the **Assistant**: "What if Arjun leaves at 2 PM?", then "Find a better plan" and press **Apply**.
 8. Press **Compare with no re-planning** on Today to see the difference Foresight made.
-9. Sign out and sign in as **Meena** to see a technician's day, then as **Vikram** to see People and the audit trail.
+9. Sign out and sign in as **Meena** to see a technician's day, then as **Vikram** to see both workshops side by side on **Dealership**, open Whitefield, and choose who works there in **People**.
 
 ---
 
@@ -249,7 +253,7 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 cd backend && python -m pytest -q
 ```
 
-146 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
+163 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
 
 - learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
 - a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;
@@ -257,6 +261,7 @@ cd backend && python -m pytest -q
 - a full day of disruptions runs through the API, CSV uploads are validated, a saved day survives a restart, and cars moved by hand can be put back exactly where Foresight planned them;
 - technicians' reports reach managers and not themselves or another store, managers' changes reach the technician whose bay they touch, extra work waits for the customer's OK, a car can be started and finished, a part found mid-job keeps the car on the lift, and notifications survive a restart;
 - a new workshop is separate from the others, says when it is showing the sample day, and can be renamed only by its admin (never to another workshop's name, and never a demo workshop), invite links work once (and only for their email), reset links and password changes sign out other sessions, five wrong passwords pause sign-in, a browser is signed in as one person at a time, signing out lasts through a restart, and demo sign-in opens only the demo accounts;
+- an admin sees and opens every workshop of their dealership and nothing of any other, a change lands in the workshop on that screen, nobody else leaves their own workshop whatever a request says, workshops can be added, staffed and closed (and a closed one's id and records are never reused), people can be moved between them, and a database from before dealerships is grouped without joining any two that were separate;
 - every endpoint needs sign-in, passwords are hashed, tampered or foreign session tokens are refused, a viewer can't change anything, a technician can only report on their own bay, nothing a technician receives (screens, car details, refusals, the assistant with or without a model) mentions another bay's cars, customers or technicians, stores can't see each other, admins manage accounts, refusals are audited, and the optimiser preview changes nothing;
 - live updates pick the right method from the settings, a saved change sends Supabase only that something changed, on a channel per workshop that can't be guessed, and Supabase being down never stops a change;
 - the assistant uses live data, keeps context across turns, never changes the plan during a what-if, handles unknown cars, bad arguments, runaway tool loops and rate limits, keeps every answer inside its time budget (each model call capped to the time left, no wait or new tool once it is used up), falls back honestly without a model, gives each role only its tools, and that **Apply** works only for a manager in the same store, only once, and refuses a suggestion that is no longer valid; its conversations and **Apply** buttons work whichever server copy receives the request;
@@ -288,7 +293,7 @@ backend/
   .env.example         every setting, with notes
 frontend/src/
   state/               AuthContext (who is signed in), LaneContext (the day, actions, chat, panels), live.ts (listening for changes)
-  features/            auth, today, cars, job, report, optimise, assistant, workshop (three.js), myday, people, insights, setup
+  features/            auth, today, cars, job, report, optimise, assistant, workshop (three.js), myday, dealership, people, insights, setup
   components/          top bars, search, badges, drawers and dialogs, error boundaries
   styles/              tokens.css (colours, type, spacing), shell.css (top bars and page frame), cockpit.css (sign-in, assistant and page styles)
 ```
@@ -300,7 +305,7 @@ Interactive documentation is at http://localhost:8000/docs. The main routes:
 | Method | Path | Who | Does |
 |---|---|---|---|
 | POST | `/api/auth/login`, `/api/auth/logout`; GET `/api/auth/me` | anyone | Sign in and out |
-| POST | `/api/auth/signup`, `/api/auth/join`, `/api/auth/reset`; GET `/api/auth/link/{code}` | anyone | Create a workshop, join with an invite, set a password with a reset link |
+| POST | `/api/auth/signup`, `/api/auth/join`, `/api/auth/reset`; GET `/api/auth/link/{code}` | anyone | Set up a dealership and its first workshop, join with an invite, set a password with a reset link |
 | POST | `/api/auth/password` | signed in | Change your own password |
 | GET | `/api/keep-awake` | anyone | Vercel's daily call, which stops Supabase pausing the free project |
 | GET | `/api/live`, `/api/pulse`; `/api/stream` | all roles | How this screen hears about changes, what changed, and the live connection used on one server |
@@ -313,8 +318,9 @@ Interactive documentation is at http://localhost:8000/docs. The main routes:
 | POST | `/api/events` | manager, admin; technician for own bay | Report a disruption, start or finish a car, or send a message |
 | POST | `/api/whatif` | manager, admin, viewer | Simulate a technician leaving early |
 | POST | `/api/chat`; `/api/assistant/actions/{id}/confirm` or `/reject` | all roles; confirm needs manager or admin | The assistant, and acting on its proposals |
+| GET, POST; DELETE | `/api/workshops`; `/api/workshops/{id}` | admin | Every workshop of the dealership at a glance; add one; close one nobody works in. On any other route, the `X-Workshop` header (or `?workshop=`) says which of them an admin's screen has open |
 | GET, POST, PATCH, DELETE | `/api/users` ; GET `/api/audit` | admin | Accounts and the audit trail |
-| PATCH | `/api/store` | admin | Rename your own workshop (not the demo workshops) |
+| PATCH | `/api/store` | admin | Rename the open workshop (not the demo workshops) |
 | GET, POST, DELETE | `/api/invites`; POST `/api/users/{id}/reset-link` | admin | Invite links and password reset links |
 
 ## Limits and next steps
@@ -325,6 +331,7 @@ Interactive documentation is at http://localhost:8000/docs. The main routes:
 - **The workshop clock is simulated.** Technicians' Start and Finished buttons move cars on, but the clock itself still moves with **+15 min** and **+1 hr**; following the real time of day is the next step.
 - **The free hosting sleeps.** After a quiet spell, Vercel starts a fresh server copy on the next click, which adds a second or two.
 - **Each change waits for the one before it.** Changes to one workshop's day are made one at a time, which is right for a service lane; a group of hundreds of stores would split the day into smaller pieces.
+- **One admin role.** An admin handles everyone's sign-ins in every workshop. A dealership can have several admins; letting service managers invite their own technicians would be the next step.
 - **Customer messages are simulated.** They appear in the activity log; sending real SMS needs a messaging provider.
 - **The assistant is only as good as its model.** gpt-oss-120b on Groq handles the tools well; small local models answer more slowly and occasionally pick the wrong tool, which the tool validation catches.
 - **Font licence.** The FORESIGHT wordmark uses the free demo of Molgan, which is for personal use only; see `frontend/public/fonts/README.txt`. Everything else uses open-licence fonts.

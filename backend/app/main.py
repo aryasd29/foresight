@@ -4,7 +4,8 @@ Run with:  uvicorn app.main:app --reload  (from the backend folder)
 
 Every /api route except health and sign-in needs a signed-in user. The user's
 role decides what they may do (see auth.PERMISSIONS) and their store decides
-which lane they see (see stores.py).
+which lane they see (see stores.py). An admin runs the whole dealership, and each
+of their screens has one of its workshops open (see Auth.current_user).
 """
 from __future__ import annotations
 
@@ -57,7 +58,7 @@ from .auth import (COOKIE, DEMO_IDS, ROLE_LABEL, SESSION_HOURS, Throttle, User, 
 from .lane import Lane, LaneError  # noqa: E402
 from .models import (ChatIn, ClockIn, EventIn, HandleIn, InviteIn, JoinIn, LoginIn, MoveIn, NewJob,  # noqa: E402
                      NewTechnician, NewUser, PasswordIn, ReadIn, ResetIn, SettingsIn, SignupIn, StoreIn, TechnicianUpdate,
-                     UserUpdate, WhatIfIn)
+                     UserUpdate, WhatIfIn, WorkshopIn)
 from .db import Database, connect, import_files  # noqa: E402
 from .live import Live  # noqa: E402
 from .stores import Stores  # noqa: E402
@@ -69,6 +70,7 @@ if db.kind == "sqlite":
     import_files(db, DATA)  # once: what earlier versions kept in JSON files
 stores = Stores(db)
 auth = from_env(db)
+auth.may_open = stores.together
 audit = AuditTrail(db)
 assistant = ai.create(db=db)
 live = Live(auth.sessions.key)
@@ -180,6 +182,13 @@ def keep_awake():
     return {"ok": True}
 
 
+def _whoami(user: User) -> dict:
+    """What the screens know about who is signed in: the person, the workshop this screen has open and, for an
+    admin, every workshop of the dealership (to switch between them)."""
+    return {"user": user.public(), "store": stores.info(user.store_id),
+            "workshops": stores.workshops(user.store_id) if user.can("dealership") else []}
+
+
 def _session(request: Request, response: Response, user: User, how: str) -> dict:
     """Sign `user` in on this browser. Whatever session the browser had before ends here, as on any website:
     one browser is signed in as one person at a time, in every tab."""
@@ -187,7 +196,7 @@ def _session(request: Request, response: Response, user: User, how: str) -> dict
     response.set_cookie(COOKIE, auth.sessions.issue(user), httponly=True, samesite="lax", secure=SECURE_COOKIE,
                         max_age=SESSION_HOURS * 3600, path="/")
     audit.record(user.store_id, user.name, "signed in", how)
-    return {"user": user.public(), "store": stores.info(user.store_id)}
+    return _whoami(user)
 
 
 @app.post("/api/auth/login")
@@ -225,7 +234,7 @@ def _check_new_account(email: str, password: str) -> None:
 
 @app.post("/api/auth/signup")
 def signup(body: SignupIn, request: Request, response: Response):
-    """Create a new workshop and its first admin account."""
+    """Create a new dealership: its first workshop and its admin."""
     if not auth.signup:
         raise HTTPException(status_code=403, detail="New workshops can't sign up on this server. Ask your admin for an invite.")
     _check_new_account(body.email, body.password)
@@ -305,7 +314,8 @@ def change_password(body: PasswordIn, request: Request, response: Response, user
         raise HTTPException(status_code=400, detail=problem)
     if body.new == body.current:
         raise HTTPException(status_code=400, detail="Choose a password different from the current one.")
-    user = auth.users.update(user.id, password_hash=hash_password(body.new))
+    here = user.store_id  # an admin stays in the workshop they have open
+    user = auth.users.update(user.id, password_hash=hash_password(body.new)).model_copy(update={"store_id": here})
     audit.record(user.store_id, user.name, "changed password")
     # the old password's sessions (other devices) stop working; this one carries on with a fresh cookie
     out = _session(request, response, user, "after password change")
@@ -318,7 +328,8 @@ def demo_accounts():
     if not auth.demo_login:
         return []
     # only the built-in demo accounts: never anyone who signed up or was invited
-    return [{"id": u.id, "name": u.name, "role": u.role, "role_label": ROLE_LABEL[u.role], "store": stores.name(u.store_id)}
+    return [{"id": u.id, "name": u.name, "role": u.role, "role_label": ROLE_LABEL[u.role],
+             "store": "All workshops" if u.can("dealership") else stores.name(u.store_id)}
             for u in auth.users.all() if u.id in DEMO_IDS]
 
 
@@ -344,8 +355,15 @@ def logout(request: Request, response: Response):
 
 
 @app.get("/api/auth/me")
-def me(user: User = Depends(auth.current_user)):
-    return {"user": user.public(), "store": stores.info(user.store_id)}
+def me(request: Request):
+    try:
+        user = auth.current_user(request)
+    except HTTPException as e:
+        user = auth.session_user(request.cookies.get(COOKIE)) if e.status_code == 410 else None
+        if user is None:
+            raise
+        # the workshop this screen had open isn't theirs (or has closed): start again from the admin's own one
+    return _whoami(user)
 
 
 # ------------------------------------------------------------------ the lane
@@ -465,7 +483,7 @@ async def stream(request: Request, user: User = Depends(view)):
         raise HTTPException(status_code=409, detail="Live updates come through /api/live on this server.")
     lane = lane_of(user)
     token = request.cookies.get(COOKIE)
-    shape = (user.role, user.tech_id, user.store_id)
+    shape = (user.role, user.tech_id)
 
     async def events():
         yield "retry: 3000\n\n"
@@ -475,7 +493,9 @@ async def stream(request: Request, user: User = Depends(view)):
             if now is None or auth.session_user(token) is None:
                 yield "event: signout\ndata: {}\n\n"
                 return
-            if (now.role, now.tech_id, now.store_id) != shape:
+            # an admin may have any workshop of the dealership open; anyone else only their own
+            at_home = now.store_id == user.store_id or (now.can("dealership") and stores.together(now.store_id, user.store_id))
+            if (now.role, now.tech_id) != shape or not at_home:
                 yield "event: account\ndata: {}\n\n"
                 return
             cur = (lane.version, lane.unread_count(*_who(now)))
@@ -624,13 +644,75 @@ def reject_action(action_id: str, user: User = Depends(auth.current_user)):
     return {"action": a.public()}
 
 
+# ------------------------------------------------------------------ the dealership (admin)
+dealership = auth.require("dealership")
+
+
+@app.get("/api/workshops")
+def list_workshops(user: User = Depends(dealership)):
+    """Every workshop of the dealership: how its day looks now, and who runs it."""
+    out = []
+    for w in stores.workshops(user.store_id):
+        people = auth.users.all(w["id"])
+        out.append({**stores.info(w["id"]), **stores.lane(w["id"]).overview(),
+                    "managers": [u.name for u in people if u.role == "manager"],
+                    "technicians": sum(u.role == "technician" for u in people),
+                    "people": sum(u.role != "admin" for u in people)})
+    return out
+
+
+@app.post("/api/workshops")
+def add_workshop(body: WorkshopIn, request: Request, user: User = Depends(dealership)):
+    """One more workshop in the admin's dealership."""
+    name = body.name.strip()
+    if len(name) < 2:
+        raise HTTPException(status_code=400, detail="Give the workshop a name of at least 2 characters.")
+    if stores.exists(name):
+        raise HTTPException(status_code=400, detail="Another workshop already has that name.")
+    _limit(signup_limit, f"signup:{_visitor(request)}", "Several workshops have just been created from here.")
+    sid = stores.create(name, body.start, beside=user.store_id)
+    audit.record(sid, user.name, "created workshop", name)
+    _tell_dealership(user.store_id)
+    return stores.info(sid)
+
+
+@app.delete("/api/workshops/{store_id}")
+def close_workshop(store_id: str, user: User = Depends(dealership)):
+    """Take a workshop off the list. Only once nobody works there, so no one loses their sign-in by surprise."""
+    if not stores.together(user.store_id, store_id):
+        raise HTTPException(status_code=404, detail="No such workshop in your dealership.")
+    if stores.info(store_id)["demo"]:
+        raise HTTPException(status_code=403, detail="The demo workshops can't be closed.")
+    others = [w["id"] for w in stores.workshops(store_id) if w["id"] != store_id]
+    if not others:
+        raise HTTPException(status_code=400, detail="This is your only workshop, so it can't be closed.")
+    with db.transaction():
+        staff = auth.users.all(store_id)
+        if any(u.role != "admin" for u in staff):
+            raise HTTPException(status_code=400, detail="People still work there. Move or remove them first, in People.")
+        for u in staff:  # admins whose account was made there carry on from another workshop
+            auth.users.update(u.id, store_id=others[0])
+        for link in auth.links.pending(store_id):
+            auth.links.use(link.id)
+        stores.close(store_id)
+    audit.record(others[0], user.name, "closed workshop", stores.name(store_id))
+    _tell_dealership(others[0], store_id)
+    return {"ok": True}
+
+
+def _tell_dealership(store_id: str, *also: str) -> None:
+    """Something changed that screens in every workshop of the dealership may show."""
+    for sid in {w["id"] for w in stores.workshops(store_id)} | set(also):
+        live.announce(sid, "accounts")
+
+
 # ------------------------------------------------------------------ accounts (admin)
 admin = auth.require("users")
 
 
 @app.patch("/api/store")
-def rename_store(body: StoreIn, user: User = Depends(auth.require("users"))):
-    """An admin renames their own workshop. The demo workshops keep their names, which the walkthrough relies on."""
+def rename_store(body: StoreIn, user: User = Depends(admin)):
+    """An admin renames the workshop they have open. The demo workshops keep their names, which the walkthrough relies on."""
     if stores.info(user.store_id)["demo"]:
         raise HTTPException(status_code=403, detail="The demo workshops keep their names. Create your own workshop to rename it.")
     old, new = stores.name(user.store_id), body.name.strip()
@@ -642,13 +724,32 @@ def rename_store(body: StoreIn, user: User = Depends(auth.require("users"))):
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         audit.record(user.store_id, user.name, "renamed workshop", f"{old} to {new}")
-        live.announce(user.store_id, "accounts")
-    return {"user": user.public(), "store": stores.info(user.store_id)}
+        _tell_dealership(user.store_id)
+    return _whoami(user)
+
+
+def _person(uid: str, user: User) -> User:
+    """An account in this admin's dealership."""
+    target = auth.users.get(uid)
+    if target is None or not stores.together(user.store_id, target.store_id):
+        raise HTTPException(status_code=404, detail="No such account in your dealership.")
+    return target
+
+
+def _tell(target: User, *also: str) -> None:
+    """Have this person's open screens check their account. An admin's may be in any workshop."""
+    if target.can("dealership"):
+        _tell_dealership(target.store_id, *also)
+    else:
+        for sid in {target.store_id, *also}:
+            live.announce(sid, "accounts")
 
 
 @app.get("/api/users")
 def list_users(user: User = Depends(admin)):
-    return [u.public() for u in auth.users.all(user.store_id)]
+    """Everyone who works in the open workshop, and the dealership's admins, who cover all of them."""
+    admins = [u for w in stores.workshops(user.store_id) for u in auth.users.all(w["id"]) if u.role == "admin"]
+    return [u.public() for u in admins + [u for u in auth.users.all(user.store_id) if u.role != "admin"]]
 
 
 @app.post("/api/users")
@@ -669,28 +770,40 @@ def add_user(body: NewUser, user: User = Depends(admin)):
 
 @app.patch("/api/users/{uid}")
 def update_user(uid: str, body: UserUpdate, user: User = Depends(admin)):
-    target = auth.users.get(uid)
-    if target is None or target.store_id != user.store_id:
-        raise HTTPException(status_code=404, detail="No such account in your store.")
+    target = _person(uid, user)
     if uid == user.id and body.role and body.role != user.role:
         raise HTTPException(status_code=400, detail="You can't change your own role.")
-    changes = body.model_dump(exclude_none=True)
-    updated = auth.users.update(uid, **changes)
-    audit.record(user.store_id, user.name, "changed account", f"{updated.email}: {changes}")
-    live.announce(user.store_id, "accounts")
+    role, store_id, tech_id = body.role or target.role, target.store_id, None
+    if role != "admin":
+        if target.role == "admin":
+            store_id = user.store_id  # they covered every workshop; now they work in the one on screen
+        if body.store_id:
+            if not stores.together(user.store_id, body.store_id):
+                raise HTTPException(status_code=404, detail="No such workshop in your dealership.")
+            store_id = body.store_id
+    if role == "technician":
+        if body.tech_id and body.tech_id not in stores.lane(store_id).world.techs:
+            raise HTTPException(status_code=400, detail=f"No such technician at {stores.name(store_id)}.")
+        # a bay belongs to a workshop: someone who moves gets a new one there
+        tech_id = body.tech_id or (target.tech_id if store_id == target.store_id else None)
+    updated = auth.users.update(uid, role=role, store_id=store_id, tech_id=tech_id)
+    said = f"{updated.email}: {ROLE_LABEL[role]}" + (f", {tech_id}'s bay" if tech_id else "")
+    if store_id != target.store_id:
+        said += f", moved from {stores.name(target.store_id)} to {stores.name(store_id)}"
+        audit.record(target.store_id, user.name, "changed account", said)
+    audit.record(store_id, user.name, "changed account", said)
+    _tell(target, store_id)
     return updated.public()
 
 
 @app.delete("/api/users/{uid}")
 def delete_user(uid: str, user: User = Depends(admin)):
-    target = auth.users.get(uid)
-    if target is None or target.store_id != user.store_id:
-        raise HTTPException(status_code=404, detail="No such account in your store.")
+    target = _person(uid, user)
     if uid == user.id:
         raise HTTPException(status_code=400, detail="You can't remove your own account.")
     auth.users.remove(uid)
-    audit.record(user.store_id, user.name, "removed account", target.email)
-    live.announce(user.store_id, "accounts")
+    audit.record(user.store_id if target.can("dealership") else target.store_id, user.name, "removed account", target.email)
+    _tell(target)
     return {"ok": True}
 
 
@@ -704,7 +817,9 @@ def _invite_out(x, code: str | None = None) -> dict:
 
 @app.get("/api/invites")
 def list_invites(user: User = Depends(admin)):
-    return [_invite_out(x) for x in auth.links.pending(user.store_id)]
+    """Invites to the open workshop, and any to become an admin of the dealership."""
+    return [_invite_out(x) for w in stores.workshops(user.store_id) for x in auth.links.pending(w["id"])
+            if w["id"] == user.store_id or x.role == "admin"]
 
 
 @app.post("/api/invites")
@@ -725,7 +840,7 @@ def make_invite(body: InviteIn, user: User = Depends(admin)):
 
 @app.delete("/api/invites/{link_id}")
 def cancel_invite(link_id: str, user: User = Depends(admin)):
-    if not auth.links.remove(link_id, user.store_id):
+    if not any(auth.links.remove(link_id, w["id"]) for w in stores.workshops(user.store_id)):
         raise HTTPException(status_code=404, detail="No such invite.")
     audit.record(user.store_id, user.name, "cancelled invite")
     return {"ok": True}
@@ -733,11 +848,9 @@ def cancel_invite(link_id: str, user: User = Depends(admin)):
 
 @app.post("/api/users/{uid}/reset-link")
 def make_reset_link(uid: str, user: User = Depends(admin)):
-    target = auth.users.get(uid)
-    if target is None or target.store_id != user.store_id:
-        raise HTTPException(status_code=404, detail="No such account in your store.")
-    link, code = auth.links.make("reset", user.store_id, user.name, uid=uid)
-    audit.record(user.store_id, user.name, "made reset link", target.email)
+    target = _person(uid, user)
+    link, code = auth.links.make("reset", target.store_id, user.name, uid=uid)
+    audit.record(target.store_id, user.name, "made reset link", target.email)
     return {"path": f"/reset/{code}", "expires": link.expires, "name": target.name}
 
 

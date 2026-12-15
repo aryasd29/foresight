@@ -14,6 +14,7 @@ import { ChatDrawer } from './features/assistant/ChatDrawer'
 import { LoginPage } from './features/auth/LoginPage'
 import { JoinPage, PasswordDialog, ResetPage, SignedInLink } from './features/auth/AccountPages'
 import { CarsPage } from './features/cars/CarsPage'
+import { DealershipPage } from './features/dealership/DealershipPage'
 import { CompareDialog } from './features/compare/CompareDialog'
 import { InsightsPage } from './features/insights/InsightsPage'
 import { JobDrawer } from './features/job/JobDrawer'
@@ -29,7 +30,7 @@ import { AuthProvider, useAuth } from './state/AuthContext'
 import { LaneProvider, useLane } from './state/LaneContext'
 import type { Permission } from './types'
 
-const TITLES: Record<string, string> = { '/': 'Today', '/my-day': 'My day', '/cars': 'Cars', '/workshop': 'Workshop', '/insights': 'Insights', '/setup': 'Setup', '/people': 'People' }
+const TITLES: Record<string, string> = { '/': 'Today', '/my-day': 'My day', '/cars': 'Cars', '/workshop': 'Workshop', '/insights': 'Insights', '/setup': 'Setup', '/dealership': 'Dealership', '/people': 'People' }
 
 function Panels() {
   const { panel, close, state } = useLane()
@@ -123,6 +124,7 @@ function Shell() {
             <Route path="/workshop" element={<Guard need="view_all"><WorkshopPage /></Guard>} />
             <Route path="/insights" element={<Guard need="view_all"><InsightsPage /></Guard>} />
             <Route path="/setup" element={<Guard need="setup"><SetupPage /></Guard>} />
+            <Route path="/dealership" element={<Guard need="dealership"><DealershipPage /></Guard>} />
             <Route path="/people" element={<Guard need="users"><PeoplePage /></Guard>} />
             <Route path="*" element={<NotFound />} />
           </Routes>
@@ -141,9 +143,9 @@ function Gate() {
   if (link && session) return <SignedInLink />
   if (link) return link[1] === 'join' ? <JoinPage code={link[2]} /> : <ResetPage code={link[2]} />
   if (!session) return <LoginPage />
-  // a fresh lane state (and chat) for each person who signs in
+  // a fresh lane state (and chat) for each person who signs in, and each workshop an admin opens
   return (
-    <LaneProvider key={session.user.id}>
+    <LaneProvider key={`${session.user.id} ${session.store.id}`}>
       <Shell />
       <Feedback />
     </LaneProvider>

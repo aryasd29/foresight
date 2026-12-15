@@ -36,7 +36,7 @@ function useBusy() {
   return { busy, error, go, setError }
 }
 
-/** A new workshop and its first admin. */
+/** A new dealership: its first workshop and its admin. */
 export function SignUpForm() {
   const { adopt } = useAuth()
   const [f, setF] = useState({ name: '', email: '', password: '', workshop: '' })
@@ -44,7 +44,8 @@ export function SignUpForm() {
   return (
     <form className="login-box" onSubmit={e => { e.preventDefault(); go(async () => adopt(await api.signup(f))) }}>
       <div className="field"><label htmlFor="s-shop">Workshop name</label>
-        <input id="s-shop" required minLength={2} maxLength={60} value={f.workshop} onChange={e => setF({ ...f, workshop: e.target.value })} placeholder="Koramangala Service Centre" /></div>
+        <input id="s-shop" required minLength={2} maxLength={60} value={f.workshop} onChange={e => setF({ ...f, workshop: e.target.value })} placeholder="Koramangala Service Centre" />
+        <span className="form-note">More than one? Start with any of them. You can add the others once you're in.</span></div>
       <div className="field"><label htmlFor="s-name">Your name</label>
         <input id="s-name" required autoComplete="name" maxLength={80} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
       <div className="field"><label htmlFor="s-email">Work email</label>
@@ -53,9 +54,9 @@ export function SignUpForm() {
         <input id="s-pw" type="password" required minLength={8} autoComplete="new-password" value={f.password} onChange={e => setF({ ...f, password: e.target.value })} />
         <span className="form-note">{PW_NOTE}</span></div>
       {error && <p className="inline-error" role="alert">{error}</p>}
-      <button className="btn btn-primary btn-lg" disabled={busy}>Create workshop</button>
-      <p className="form-note">You become its admin. Your workshop is separate from every other one: its people, cars and day are seen only by the people you invite, and other workshops' admins can't see you.</p>
-      <p className="form-note">It starts with a made-up sample day, the same one the demo accounts use, so you can try things straight away. Load your own bookings and technicians in Setup, then invite your team from People.</p>
+      <button className="btn btn-primary btn-lg" disabled={busy}>Create dealership</button>
+      <p className="form-note">You become the dealership's admin: you run all of its workshops and choose who works in each. Your dealership is separate from every other one. Only the people you invite see its cars and its day, and other dealerships' admins can't see you.</p>
+      <p className="form-note">The workshop starts with a made-up sample day, the same one the demo accounts use, so you can try things straight away. Load your own bookings and technicians in Setup, then invite your team from People.</p>
     </form>
   )
 }
@@ -88,7 +89,7 @@ export function JoinPage({ code }: { code: string }) {
   if (!info) return <Front title="Checking your invite…"><p className="muted">One moment.</p></Front>
   if (info.kind !== 'invite') return <BadLink message="This is a password reset link, not an invite." />
   return (
-    <Front title={`Join ${info.store}`} lead={<>You've been invited as <b>{info.role_label}</b>{info.bay ? <> for <b>{info.bay}</b></> : null}. Choose how you'll sign in.</>}>
+    <Front title={`Join ${info.store}`} lead={<>You've been invited as <b>{info.role_label}</b>{info.role === 'admin' ? ', who runs every workshop in the dealership' : null}{info.bay ? <> for <b>{info.bay}</b></> : null}. Choose how you'll sign in.</>}>
       <form className="login-box" onSubmit={e => {
         e.preventDefault()
         go(async () => { const s = await api.join({ code, ...f }); navigate('/', { replace: true }); adopt(s) })

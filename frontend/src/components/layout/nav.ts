@@ -11,6 +11,7 @@ export const NAV: NavItem[] = [
   { to: '/workshop', label: 'Workshop', icon: 'garage', need: 'view_all' },
   { to: '/insights', label: 'Insights', icon: 'chart', need: 'view_all' },
   { to: '/setup', label: 'Setup', icon: 'sliders', need: 'setup', manage: true },
+  { to: '/dealership', label: 'Dealership', icon: 'shops', need: 'dealership', manage: true },
   { to: '/people', label: 'People', icon: 'users', need: 'users', manage: true },
 ]
 

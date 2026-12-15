@@ -49,10 +49,17 @@ export interface ChatReply { reply: string; source: string; status: string; note
 
 export type Role = 'admin' | 'manager' | 'technician' | 'viewer'
 /** `view_all`: the whole workshop. Without it (technicians) the server sends only the person's own bay. */
-export type Permission = 'view' | 'view_all' | 'ask' | 'simulate' | 'plan' | 'setup' | 'report_own' | 'users'
+export type Permission = 'view' | 'view_all' | 'ask' | 'simulate' | 'plan' | 'setup' | 'report_own' | 'users' | 'dealership'
 export interface Me { id: string; name: string; email: string; role: Role; role_label: string; store_id: string; tech_id: string | null; permissions: Permission[] }
 /** `demo`: one of the built-in demo workshops (Bengaluru North, Whitefield), which keep their names */
-export interface Session { user: Me; store: { id: string; name: string; demo: boolean } }
+export interface Store { id: string; name: string; demo: boolean }
+/** `store`: the workshop this screen has open. `workshops`: for an admin, every workshop of the dealership; otherwise empty */
+export interface Session { user: Me; store: Store; workshops: { id: string; name: string }[] }
+/** One workshop on the Dealership page: its day in a few numbers, and who runs it */
+export interface WorkshopSummary extends Store {
+  clock: number; day_kind: LaneState['day_kind']; bays: number; cars: number; at_risk: number; scheduled: number
+  expected_late: number; blocked_hours: number; p_all_on_time: number; managers: string[]; technicians: number; people: number
+}
 export interface DemoAccount { id: string; name: string; role: Role; role_label: string; store: string }
 export interface Health { ok: boolean; llm: boolean; provider: string; model: string; demo_login: boolean; signup: boolean }
 export interface AuditRow { at: number; store: string; user: string | null; action: string; detail: string }

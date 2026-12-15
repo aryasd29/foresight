@@ -60,6 +60,19 @@
   .gnav-search span, .gnav-search kbd { display: none; }
 }
 @media (max-width: 1120px) { .gnav-links .gnav-link .icon { display: none; } }
+/* An admin has seven pages (the Dealership one is theirs alone), so their bar tightens sooner. */
+@media (min-width: 1241px) and (max-width: 1430px) {
+  .gnav-links:has(> :nth-child(7)) ~ .gnav-tools .gnav-search { width: 34px; padding: 0; justify-content: center; border-color: transparent; background: none; color: var(--nav-ink); margin-right: 0; }
+  .gnav-links:has(> :nth-child(7)) ~ .gnav-tools .gnav-search:is(:hover, :focus-visible) { background: var(--surface-2); color: var(--ink); }
+  .gnav-links:has(> :nth-child(7)) ~ .gnav-tools .gnav-search :is(span, kbd) { display: none; }
+}
+@media (max-width: 1220px) { .gnav-links:has(> :nth-child(7)) .gnav-link .icon { display: none; } }
+@media (max-width: 1060px) {
+  .gnav-links:has(> :nth-child(7)) .gnav-link { padding: 0 7px; letter-spacing: 0.02em; }
+  .gnav-links:has(> :nth-child(7)) .gnav-link.on::after { left: 7px; right: 7px; }
+  .gnav-brand:has(~ .gnav-links > :nth-child(7)) { padding-right: var(--s3); }
+  .gnav-brand:has(~ .gnav-links > :nth-child(7)) .wordmark { display: none; }
+}
 @media (max-width: 833px) {
   .gnav-inner { gap: var(--s2); }
   .gnav-brand { border-right: 0; padding-right: 0; }
@@ -73,6 +86,10 @@
 .lnav-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-family: var(--font-display); font-size: 0.9375rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 .lnav-title .icon { flex: none; color: var(--muted); }
 .lnav-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* an admin's workshop switcher: reads as the workshop's name, opens like any list */
+.lnav-pick select { width: auto; max-width: 100%; min-height: 32px; padding: 0 26px 0 6px; margin-left: -6px; border: 0; background-color: transparent; background-position: right 8px center; font: inherit; text-transform: inherit; text-overflow: ellipsis; }
+.lnav-pick select:hover { background-color: var(--surface-3); }
+.lnav-pick select option { text-transform: none; }
 .lnav-clock { display: flex; align-items: center; gap: 8px; flex: none; }
 .lnav-label { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); white-space: nowrap; }
 /* a digital dash clock; its digits flicker when the time moves on */
