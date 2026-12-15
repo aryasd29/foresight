@@ -2,10 +2,18 @@
 import math
 
 
+def time_of_day(hours: float) -> float:
+    """The same hours, if they are a real time of day. Not-a-number, infinity and times like 99:99 are refused:
+    once saved, one of those would stop the whole day from loading."""
+    if not (math.isfinite(hours) and 0 <= hours <= 24):
+        raise ValueError("Give a time of day between 0:00 and 24:00.")
+    return hours
+
+
 def parse_time(value) -> float:
     """Accept 8.5, "8.5", "08:30", "8:30 AM" or "2:15 PM" and return float hours."""
     if isinstance(value, (int, float)):
-        return float(value)
+        return time_of_day(float(value))
     s = str(value).strip().upper()
     if not s:
         raise ValueError("empty time")
@@ -15,6 +23,8 @@ def parse_time(value) -> float:
             suffix, s = tag, s[: -len(tag)].strip()
     if ":" in s:
         h, m = s.split(":", 1)
+        if not 0 <= int(m) < 60:
+            raise ValueError("Minutes go from 00 to 59.")
         hours = int(h) + int(m) / 60
     else:
         hours = float(s)
@@ -22,7 +32,7 @@ def parse_time(value) -> float:
         hours += 12
     if suffix == "AM" and hours >= 12:
         hours -= 12
-    return hours
+    return time_of_day(hours)
 
 
 def fmt(hours: float | None) -> str:

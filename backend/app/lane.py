@@ -156,12 +156,18 @@ class Lane:
             changed = [(n, js) for n in self.notices if self._notices_saved.get(n.id) != (js := n.model_dump_json())]
             now = time.time()
             rev = self.rev + 1
+            state = None
+            if day:
+                try:
+                    state = json.dumps(self.snapshot(with_rows=False), allow_nan=False)
+                except ValueError as e:  # never save a day that could not be opened again
+                    raise LaneError("That change has a number Foresight can't use, so nothing was changed.") from e
             with self.db.transaction() as c:
                 if day:
                     c.execute("INSERT INTO days (store_id, day_no, state, saved_at, rev) VALUES (?, ?, ?, ?, ?) ON CONFLICT"
                               " (store_id) DO UPDATE SET day_no = excluded.day_no, state = excluded.state,"
                               " saved_at = excluded.saved_at, rev = excluded.rev",
-                              (self.store_id, self.day_no, json.dumps(self.snapshot(with_rows=False)), now, rev))
+                              (self.store_id, self.day_no, state, now, rev))
                 else:
                     c.execute("UPDATE days SET rev = ?, saved_at = ? WHERE store_id = ?", (rev, now, self.store_id))
                 c.executemany("INSERT INTO activity (store_id, day_no, at, clock, agent, text, job_ids, by)"
@@ -1058,6 +1064,10 @@ class Lane:
             if tech_id not in self.world.techs:
                 raise LaneError("Unknown technician.")
             data = u.model_dump(exclude_none=True)
+            t = self.world.techs[tech_id]
+            if ("shift_start" in data or "shift_end" in data) and \
+                    data.get("shift_end", t.shift_end) <= data.get("shift_start", t.shift_start):
+                raise LaneError("The shift must end after it starts.")
             if data.get("ev_certified") is False:
                 for j in self.world.plan[tech_id]:
                     if JOB_TYPES[self.world.jobs[j].type].get("needs_ev"):

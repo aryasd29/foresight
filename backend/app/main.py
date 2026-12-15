@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -86,6 +87,32 @@ async def _http_error(request: Request, exc: HTTPException):
         u = auth.users.get(data["uid"]) if data else None
         audit.record(u.store_id if u else None, u.name if u else None, "refused", f"{request.method} {request.url.path}: {exc.detail}")
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+
+
+@app.exception_handler(RequestValidationError)
+async def _bad_input(request: Request, exc: RequestValidationError):
+    """Say what was wrong with the input in one sentence, without sending the input back."""
+    said = []
+    for e in exc.errors():
+        field = next((str(x).replace("_", " ") for x in reversed(e["loc"]) if isinstance(x, str) and x != "body"), "")
+        msg = e["msg"].removeprefix("Value error, ")
+        said.append(msg if e["type"] == "value_error" or not field else f"{field.capitalize()}: {msg[:1].lower()}{msg[1:]}")
+    return JSONResponse({"detail": "; ".join(dict.fromkeys(said)) or "That request could not be read."}, status_code=422)
+
+
+class RefuseNul:
+    """No real address contains a NUL character, and Postgres can't look one up."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and ("\x00" in scope["path"] or b"%00" in scope.get("query_string", b"")):
+            return await JSONResponse({"detail": "That address is not valid."}, status_code=400)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(RefuseNul)
 
 
 def lane_of(user: User) -> Lane:

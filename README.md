@@ -223,7 +223,7 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 cd backend && python -m pytest -q
 ```
 
-88 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
+105 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
 
 - learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
 - a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;
@@ -234,6 +234,7 @@ cd backend && python -m pytest -q
 - every endpoint needs sign-in, passwords are hashed, tampered or foreign session tokens are refused, a viewer can't change anything, a technician can only report on their own bay, stores can't see each other, admins manage accounts, refusals are audited, and the optimiser preview changes nothing;
 - live updates pick the right method from the settings, a saved change sends Supabase only that something changed, on a channel per workshop that can't be guessed, and Supabase being down never stops a change;
 - the assistant uses live data, keeps context across turns, never changes the plan during a what-if, handles unknown cars, bad arguments, runaway tool loops and rate limits, falls back honestly without a model, gives each role only its tools, and that **Apply** works only for a manager in the same store, only once, and refuses a suggestion that is no longer valid; its conversations and **Apply** buttons work whichever server copy receives the request.
+- impossible times, unusable characters and broken files are refused with a clear message, and can never stop a day from opening
 
 The web app is type-checked by `npm run build` (`tsc -b` runs first).
 

@@ -5,9 +5,13 @@ accepts and returns the same floats; the frontend formats them.
 """
 from __future__ import annotations
 
-from typing import Literal, Optional
+import math
+import re
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, field_validator
+
+from .timeutil import time_of_day
 
 JOB_TYPES: dict[str, dict] = {
     "oil": {"label": "Oil service", "noun": "oil service", "book_hours": 1.0},
@@ -72,47 +76,72 @@ class LogEntry(BaseModel):
 
 
 # ---------- API payloads ----------
-class NewJob(BaseModel):
-    car: str
-    customer: str
+def _extra(hours: float) -> float:
+    if not (math.isfinite(hours) and hours <= 24):
+        raise ValueError("Extra time can't be more than 24 hours.")
+    return hours
+
+
+Hour = Annotated[float, AfterValidator(time_of_day)]   # a time of day
+ExtraHours = Annotated[float, AfterValidator(_extra)]
+
+# invisible control characters (tabs and new lines are fine); Postgres can't store some of them
+CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+class Payload(BaseModel):
+    """Anything a browser sends. Values that could not be saved or worked with are refused here, before they
+    reach the day."""
+
+    @field_validator("*")
+    @classmethod
+    def _readable(cls, v):
+        if isinstance(v, str) and CONTROL.search(v):
+            raise ValueError("The text contains characters that can't be used. Type it again.")
+        return v
+
+
+class NewJob(Payload):
+    car: str = Field(..., max_length=80)
+    customer: str = Field(..., max_length=80)
     type: str
-    appointment: float
-    promised: float
-    part_name: Optional[str] = None
-    part_vendor: Optional[str] = None
-    part_eta: Optional[float] = None
+    appointment: Hour
+    promised: Hour
+    part_name: Optional[str] = Field(None, max_length=80)
+    part_vendor: Optional[str] = Field(None, max_length=80)
+    part_eta: Optional[Hour] = None
     part_sister_available: bool = False
     urgent: bool = False
 
 
-class NewTechnician(BaseModel):
-    name: str
-    bay: str
+class NewTechnician(Payload):
+    name: str = Field(..., max_length=80)
+    bay: str = Field(..., max_length=40)
     ev_certified: bool = False
-    shift_start: float = 8.0
-    shift_end: float = 18.0
+    shift_start: Hour = 8.0
+    shift_end: Hour = 18.0
 
 
-class TechnicianUpdate(BaseModel):
-    name: Optional[str] = None
-    bay: Optional[str] = None
+class TechnicianUpdate(Payload):
+    name: Optional[str] = Field(None, max_length=80)
+    bay: Optional[str] = Field(None, max_length=40)
     ev_certified: Optional[bool] = None
-    shift_start: Optional[float] = None
-    shift_end: Optional[float] = None
+    shift_start: Optional[Hour] = None
+    shift_end: Optional[Hour] = None
 
 
 # reports that change nothing in the plan by themselves: they are not counted as disruptions
 NOTE_KINDS = ("extra_work", "message")
 
 
-class EventIn(BaseModel):
+class EventIn(Payload):
     kind: Literal["part_delay", "part_arrived", "cancellation", "no_show", "walk_in", "tech_leaves", "job_overrun",
                   "part_needed", "extra_work", "job_start", "job_done", "message"]
     job_id: Optional[str] = None
     tech_id: Optional[str] = None
-    new_eta: Optional[float] = None
-    at: Optional[float] = None
-    extra_hours: Optional[float] = None
+    new_eta: Optional[Hour] = None
+    at: Optional[Hour] = None
+    extra_hours: Optional[ExtraHours] = None
     walk_in: Optional[NewJob] = None
     # part_needed: the part and who supplies it (new_eta is when it is due)
     part_name: Optional[str] = Field(None, max_length=80)
@@ -143,44 +172,44 @@ class Notice(BaseModel):
     read_by: list[str] = Field(default_factory=list)
 
 
-class HandleIn(BaseModel):
+class HandleIn(Payload):
     resolution: Literal["approved", "declined", "done"]
 
 
-class ReadIn(BaseModel):
+class ReadIn(Payload):
     ids: Optional[list[int]] = None  # None marks everything read
 
 
-class ClockIn(BaseModel):
-    to: float
+class ClockIn(Payload):
+    to: Hour
 
 
-class SettingsIn(BaseModel):
+class SettingsIn(Payload):
     autopilot: Optional[bool] = None
 
 
-class WhatIfIn(BaseModel):
+class WhatIfIn(Payload):
     tech_id: str
-    leave_at: float
+    leave_at: Hour
 
 
-class ChatIn(BaseModel):
+class ChatIn(Payload):
     message: str = Field(..., max_length=2000)
     conversation_id: Optional[str] = Field(None, max_length=64)
 
 
-class MoveIn(BaseModel):
+class MoveIn(Payload):
     job_id: str
     tech_id: str
     position: Optional[int] = None
 
 
-class LoginIn(BaseModel):
+class LoginIn(Payload):
     email: str = Field(..., max_length=200)
     password: str = Field(..., max_length=200)
 
 
-class NewUser(BaseModel):
+class NewUser(Payload):
     name: str = Field(..., min_length=1, max_length=80)
     email: str = Field(..., min_length=3, max_length=200)
     role: Literal["admin", "manager", "technician", "viewer"]
@@ -188,36 +217,36 @@ class NewUser(BaseModel):
     password: str = Field(..., min_length=8, max_length=200)
 
 
-class SignupIn(BaseModel):
+class SignupIn(Payload):
     name: str = Field(..., min_length=1, max_length=80)
     email: str = Field(..., min_length=3, max_length=200)
     password: str = Field(..., min_length=8, max_length=200)
     workshop: str = Field(..., min_length=2, max_length=60)
 
 
-class InviteIn(BaseModel):
+class InviteIn(Payload):
     role: Literal["admin", "manager", "technician", "viewer"]
     tech_id: Optional[str] = None
     email: Optional[str] = Field(None, max_length=200)
 
 
-class JoinIn(BaseModel):
+class JoinIn(Payload):
     code: str = Field(..., max_length=100)
     name: str = Field(..., min_length=1, max_length=80)
     email: str = Field(..., min_length=3, max_length=200)
     password: str = Field(..., min_length=8, max_length=200)
 
 
-class ResetIn(BaseModel):
+class ResetIn(Payload):
     code: str = Field(..., max_length=100)
     password: str = Field(..., min_length=8, max_length=200)
 
 
-class PasswordIn(BaseModel):
+class PasswordIn(Payload):
     current: str = Field(..., max_length=200)
     new: str = Field(..., min_length=8, max_length=200)
 
 
-class UserUpdate(BaseModel):
+class UserUpdate(Payload):
     role: Optional[Literal["admin", "manager", "technician", "viewer"]] = None
     tech_id: Optional[str] = None
