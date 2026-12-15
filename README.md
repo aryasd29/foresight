@@ -57,7 +57,19 @@ Every open screen stays current without reloading, so a change made on one phone
 
 Some notifications ask the manager to act. **I found extra work** changes nothing until the manager asks the customer and presses **Customer said yes** (the time is added and the day re-planned) or **Customer said no**. Messages and part requests have **Mark as dealt with**. Either way the technician is told the answer. Nobody is notified about their own change, but a technician is told when Foresight re-plans their bay because of their report.
 
-Edge cases handled: two managers answering the same report (the second is told who already dealt with it); a report on a car that has just been moved to another bay (the technician is told whose bay it is in now); a screen that was out of date when someone acted (it reloads the day after the refusal); a dropped connection (the bell shows "Reconnecting…" and the browser reconnects by itself); a removed account or a password change elsewhere (the screen goes back to sign-in); a role change (the screen reloads with the new role); a technician removed from the roster (their account is unlinked rather than left pointing at nobody); a part found mid-job (the car waits on the lift, then needs about a quarter of its time to finish).
+Edge cases handled: two managers answering the same report (the second is told who already dealt with it); a report on a car that has just been moved to another bay (the technician is told whose bay it is in now); a screen that was out of date when someone acted (it reloads the day after the refusal); a dropped connection (the bell shows "Reconnecting…" and the browser reconnects by itself); a removed account or a password change elsewhere (the screen goes back to sign-in); a role change (the screen reloads with the new role); a technician removed from the roster (their account is unlinked rather than left pointing at nobody); a part found mid-job (the car waits on the lift, then needs about a quarter of its time to finish); a part of the screen that fails to draw (see below).
+
+### If part of the screen fails
+
+An error while drawing one part of the screen never blanks the whole app. React error boundaries (`frontend/src/components/ui/ErrorBoundary.tsx`) catch it at three levels:
+
+| Where it fails | What the person sees |
+|---|---|
+| A page (Today, Cars, Workshop…) | The navigation bars stay. The page says it couldn't be shown and offers **Try again**, **Back to Today** and **Reload the page**. Going to another page clears the error. |
+| A drawer or dialog (a car, the assistant, Optimise…) | The panel is replaced by a short message with **Close**; the page behind it keeps working. |
+| Anything else | A full-screen message with **Reload Foresight**. |
+
+Nothing on the server is changed by any of these: every change is saved before the screen draws it. Each error is written to the browser console with where it happened, starting `[Foresight]`.
 
 ### Where everything is kept
 
@@ -158,12 +170,22 @@ You need Python 3.11+ and Node.js 18+. Then run `./start.sh` (macOS, Linux) or d
 
 This gives you a public https address that works on any laptop or phone. Both free plans need no card.
 
-1. **Database.** At [supabase.com](https://supabase.com), create a project (region: the one nearest you, such as Mumbai). Choose a database password of letters and digits only, and keep it.
+1. **Database.** At [supabase.com](https://supabase.com), create a project in **West EU (London), `eu-west-2`**, the same place the API runs (see step 3). Choose a database password of letters and digits only, and keep it.
 2. Note three things from the project:
    - **Connect** (top of the page), then **Transaction pooler**: the connection string, port 6543. Put your password in place of `[YOUR-PASSWORD]`. This is `DATABASE_URL`.
    - **Project Settings**, then **Data API**: the project URL, `https://<id>.supabase.co`. This is `SUPABASE_URL`.
    - **Project Settings**, then **API Keys**: the publishable (or `anon`) key. This is `SUPABASE_ANON_KEY`. It is meant to be public; it only lets browsers listen for "changed" messages. The secret key is optional (`SUPABASE_SECRET_KEY`); without it the server sends with the publishable key.
-3. **Website.** At [vercel.com](https://vercel.com), sign in with GitHub and import this repository. Vercel reads `vercel.json`: it builds the web app and runs the API from `api/index.py`. The API runs in London (`regions` in `vercel.json`); keep it in the same region as the Supabase project, since one click can take several database steps. Before deploying, open **Environment Variables** and add `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and, for the assistant, `FORESIGHT_AI_API_KEY`. Optional: `FORESIGHT_DEMO_PASSWORD`.
+3. **Website.** At [vercel.com](https://vercel.com), sign in with GitHub and import this repository. Vercel reads `vercel.json`: it builds the web app and runs the API from `api/index.py`. The API runs in London (`"regions": ["lhr1"]` in `vercel.json`), next to the Supabase project in `eu-west-2`. Keep the two together: one click can take several database steps, and each one crosses the distance between them. Our deployment uses London for both. A Supabase project can't change region after it is created, so if yours is elsewhere, change `regions` instead:
+
+   | Supabase region | Vercel `regions` |
+   |---|---|
+   | West EU (London), `eu-west-2` | `lhr1` |
+   | Central EU (Frankfurt), `eu-central-1` | `fra1` |
+   | South Asia (Mumbai), `ap-south-1` | `bom1` |
+   | Southeast Asia (Singapore), `ap-southeast-1` | `sin1` |
+   | East US (N. Virginia), `us-east-1` | `iad1` |
+
+   The pooler address in `DATABASE_URL` (`aws-0-<region>.pooler.supabase.com`) shows which region a project is in. Before deploying, open **Environment Variables** and add `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and, for the assistant, `FORESIGHT_AI_API_KEY`. Optional: `FORESIGHT_DEMO_PASSWORD`.
 4. Deploy. The first request creates the tables and the demo accounts. Open the address on two laptops, sign in as two people, and watch one person's change appear on the other's screen.
 
 Notes: Vercel's free plan is for personal, non-commercial projects. A Supabase project with no visits for a week is paused; open its dashboard and press **Restore**. Live updates without Supabase still work: leave out the two `SUPABASE_` settings and screens check every four seconds instead. `FORESIGHT_LIVE` (`sse`, `supabase` or `poll`) picks the method by hand. On Vercel, session cookies are sent only over https by default.
@@ -262,7 +284,7 @@ backend/
 frontend/src/
   state/               AuthContext (who is signed in), LaneContext (the day, actions, chat, panels), live.ts (listening for changes)
   features/            auth, today, cars, job, report, optimise, assistant, workshop (three.js), myday, people, insights, setup
-  components/          top bars, search, badges, drawers and dialogs
+  components/          top bars, search, badges, drawers and dialogs, error boundaries
   styles/              tokens.css (colours, type, spacing), shell.css (top bars and page frame), cockpit.css (sign-in, assistant and page styles)
 ```
 

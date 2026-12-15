@@ -7,6 +7,7 @@ import { useShortcuts } from './components/layout/Shortcuts'
 import { GlobalNav } from './components/layout/GlobalNav'
 import { LocalNav } from './components/layout/LocalNav'
 import { Logo } from './components/ui/Logo'
+import { AppCrashed, ErrorBoundary, PageCrashed } from './components/ui/ErrorBoundary'
 import { Drawer } from './components/ui/Overlay'
 import { ChatDrawer } from './features/assistant/ChatDrawer'
 import { LoginPage } from './features/auth/LoginPage'
@@ -43,6 +44,23 @@ function Panels() {
     case 'search': return <SearchPalette />
     case 'password': return <PasswordDialog />
   }
+}
+
+/** A drawer or dialog that fails to draw closes cleanly instead of taking the page with it. */
+function SafePanels() {
+  const { panel, close } = useLane()
+  return (
+    <ErrorBoundary where={`The ${panel?.kind ?? ''} panel`} resetKey={panel}
+      fallback={error => (
+        <Drawer title="This panel couldn't be shown" onClose={close}
+          footer={<button className="btn btn-primary" onClick={close}>Close</button>}>
+          <p>Something went wrong while drawing it. Nothing was changed.</p>
+          <p className="muted">{error.message}</p>
+        </Drawer>
+      )}>
+      <Panels />
+    </ErrorBoundary>
+  )
 }
 
 function Boot() {
@@ -99,18 +117,21 @@ function Shell() {
         <LocalNav />
       </div>
       <main id="main" className="main">
-        <Routes>
-          <Route path="/" element={<TodayPage />} />
-          <Route path="/my-day" element={session?.user.tech_id ? <MyDayPage /> : <Navigate to="/" replace />} />
-          <Route path="/cars" element={<CarsPage />} />
-          <Route path="/workshop" element={<WorkshopPage />} />
-          <Route path="/insights" element={<InsightsPage />} />
-          <Route path="/setup" element={<Guard need="setup"><SetupPage /></Guard>} />
-          <Route path="/people" element={<Guard need="users"><PeoplePage /></Guard>} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+        <ErrorBoundary where={`The ${TITLES[pathname] ?? ''} page`} resetKey={pathname}
+          fallback={(error, reset) => <PageCrashed error={error} reset={reset} onHome={() => { reset(); navigate('/') }} />}>
+          <Routes>
+            <Route path="/" element={<TodayPage />} />
+            <Route path="/my-day" element={session?.user.tech_id ? <MyDayPage /> : <Navigate to="/" replace />} />
+            <Route path="/cars" element={<CarsPage />} />
+            <Route path="/workshop" element={<WorkshopPage />} />
+            <Route path="/insights" element={<InsightsPage />} />
+            <Route path="/setup" element={<Guard need="setup"><SetupPage /></Guard>} />
+            <Route path="/people" element={<Guard need="users"><PeoplePage /></Guard>} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </ErrorBoundary>
       </main>
-      <Panels />
+      <SafePanels />
     </>
   )
 }
@@ -134,10 +155,12 @@ function Gate() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <Gate />
-      </AuthProvider>
-    </BrowserRouter>
+    <ErrorBoundary where="Foresight" fallback={error => <AppCrashed error={error} />}>
+      <BrowserRouter>
+        <AuthProvider>
+          <Gate />
+        </AuthProvider>
+      </BrowserRouter>
+    </ErrorBoundary>
   )
 }
