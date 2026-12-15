@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import assistant as ai
 from app.assistant.config import AISettings
+from app.assistant import agent as agent_mod
 from app.assistant.providers import ModelTurn, ModelUnavailable, OpenAICompatibleProvider, ToolCall
 from app.auth import User
 from app.lane import Lane
@@ -24,7 +25,7 @@ class FakeModel:
     def __init__(self, *steps):
         self.steps, self.calls = list(steps), []
 
-    def chat(self, messages, tools):
+    def chat(self, messages, tools, deadline=None):
         self.calls.append((json.loads(json.dumps(messages)), tools))
         s = self.steps.pop(0)
         return s(messages, tools) if callable(s) else s
@@ -170,6 +171,47 @@ def test_bad_arguments_and_step_limit(lane):
     assert len(r["tools"]) == 6 and "more steps" in r["reply"]
 
 
+# ---------------- the time budget for one answer (hosted on Vercel, a request is stopped after 60 seconds)
+def test_turn_budget_comes_from_settings():
+    assert AISettings().turn_budget_s == 40
+    assert AISettings.from_env({"FORESIGHT_AI_TURN_BUDGET": "12"}).turn_budget_s == 12
+
+
+def test_no_time_left_gives_the_built_in_answer(lane):
+    m = FakeModel(say("never asked"))
+    a = ai.create(AISettings(api_key="x", turn_budget_s=0), m)
+    r = a.chat(NEHA, lane, "BN", "which cars are at risk?", None)
+    assert r["status"] == "model_unavailable" and r["source"] == "rules" and r["reply"]
+    assert "longer than Foresight allows" in r["note"] and m.calls == []
+
+
+def test_running_out_of_time_mid_answer_stops_before_the_next_tool(lane, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(agent_mod, "_now", lambda: clock[0])
+
+    def slow(messages, tools):
+        clock[0] = 41.0  # the model took 41 seconds to ask for tools
+        return ModelTurn(None, [ToolCall("c1", "explain_car", {"car": "Creta"}), ToolCall("c2", "get_lane_overview", {})])
+    a, m = bot(slow, say("never asked"))
+    r = a.chat(NEHA, lane, "BN", "why is the Creta late?", None)
+    assert r["source"] == "rules" and "longer than Foresight allows" in r["note"]
+    assert r["tools"] == [] and len(m.calls) == 1, "no tool runs once the budget is used up"
+    conv = a.conversations.get(r["conversation_id"], NEHA)
+    assert not any(x["role"] == "tool" or x.get("tool_calls") for x in conv.messages), "no half-finished tool calls kept"
+
+
+def test_the_model_is_given_the_deadline(lane, monkeypatch):
+    monkeypatch.setattr(agent_mod, "_now", lambda: 100.0)
+    seen = []
+
+    class Model(FakeModel):
+        def chat(self, messages, tools, deadline=None):
+            seen.append(deadline)
+            return say("Hi!")
+    ai.create(AISettings(api_key="x", turn_budget_s=30), Model()).chat(NEHA, lane, "BN", "hi", None)
+    assert seen == [130.0]
+
+
 # ---------------- provider over HTTP (mocked)
 def provider(handler, **kw):
     p = OpenAICompatibleProvider(AISettings(base_url="https://llm.test/v1", api_key="k", **kw), httpx.Client(transport=httpx.MockTransport(handler)))
@@ -277,3 +319,38 @@ def test_apply_and_conversations_work_across_server_copies(db):
     history = [m["content"] for m in two.conversations.get(cid, NEHA).messages if m["role"] == "user"]
     assert history == ["move the creta to divya", "and where is it now?"]
     assert two.conversations.get(cid, SANA).id != cid, "someone else can't pick up Neha's conversation"
+
+
+def test_provider_caps_each_call_to_the_time_left():
+    import time
+    seen = []
+
+    def h(req):
+        seen.append(req.extensions["timeout"]["read"])
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+    provider(h).chat([], TOOLS, deadline=time.monotonic() + 10)
+    assert 0 < seen[0] <= 10
+
+
+def test_provider_does_not_start_a_call_it_cannot_finish():
+    import time
+
+    def h(req):
+        raise AssertionError("no request should be sent")
+    with pytest.raises(ModelUnavailable, match="too long"):
+        provider(h).chat([], TOOLS, deadline=time.monotonic() + 1)
+
+
+def test_provider_skips_the_rate_limit_wait_when_time_is_short():
+    import time
+    models, slept = [], []
+
+    def h(req):
+        models.append(json.loads(req.content)["model"])
+        if len(models) == 1:
+            return httpx.Response(429, headers={"retry-after": "5"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+    p = provider(h, model="big", fallback_model="small")
+    p._sleep = slept.append
+    assert p.chat([], TOOLS, deadline=time.monotonic() + 6).content == "ok"
+    assert slept == [] and models == ["big", "small"], "no time to wait 5 s, so the smaller model answers straight away"
