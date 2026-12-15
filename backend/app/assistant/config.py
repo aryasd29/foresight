@@ -36,6 +36,10 @@ class AISettings:
     reasoning_effort: str | None = None
     # how long to wait for a rate limit to clear before falling back, in seconds
     max_retry_wait_s: float = 8.0
+    # the most time one answer may take, every model call, wait and tool included. Hosted on Vercel a request is
+    # stopped after 60 seconds (maxDuration in vercel.json), so this stays well under it: when the budget runs out
+    # the assistant gives its built-in answer instead of the request being cut off with no answer at all.
+    turn_budget_s: float = 40.0
 
     @property
     def configured(self) -> bool:
@@ -60,4 +64,5 @@ class AISettings:
             temperature=float(e.get("FORESIGHT_AI_TEMPERATURE", "0.4")),
             fallback_model=e.get("FORESIGHT_AI_FALLBACK_MODEL", FALLBACKS.get(preset) or "") or None,
             reasoning_effort=e.get("FORESIGHT_AI_REASONING_EFFORT", "low") or None,
+            turn_budget_s=float(e.get("FORESIGHT_AI_TURN_BUDGET", "40")),
         )

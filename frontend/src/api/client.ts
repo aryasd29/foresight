@@ -13,7 +13,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (res.status === 401 && !path.startsWith('/auth/')) onSignedOut?.()
   if (!res.ok) {
-    let msg = `The server returned an error (${res.status}).`
+    // a hosting timeout (Vercel stops a request after 60 seconds) comes back as 502 or 504 with no message of ours
+    let msg = res.status === 504 || res.status === 502
+      ? 'That took too long, so the server stopped waiting for it. Check the screen has updated, then try again.'
+      : `The server returned an error (${res.status}).`
     try {
       const body = await res.json()
       if (typeof body.detail === 'string') msg = body.detail
