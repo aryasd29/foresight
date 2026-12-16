@@ -60,7 +60,8 @@ export interface WorkshopSummary extends Store {
   clock: number; day_kind: LaneState['day_kind']; bays: number; cars: number; at_risk: number; scheduled: number
   expected_late: number; blocked_hours: number; p_all_on_time: number; managers: string[]; technicians: number; people: number
 }
-export interface DemoAccount { id: string; name: string; role: Role; role_label: string; store: string }
+/** `needs_password`: the demo admin, when the server has FORESIGHT_ADMIN_PASSWORD set */
+export interface DemoAccount { id: string; name: string; email: string; role: Role; role_label: string; store: string; needs_password: boolean }
 export interface Health { ok: boolean; llm: boolean; provider: string; model: string; demo_login: boolean; signup: boolean }
 export interface AuditRow { at: number; store: string; user: string | null; action: string; detail: string }
 

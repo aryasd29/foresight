@@ -88,7 +88,6 @@ export const api = {
   /** another workshop's technicians, for moving someone there */
   techniciansAt: (id: string) => call<LaneState>('/state', undefined, id).then((s): Technician[] => s.technicians),
   users: () => call<Me[]>('/users'),
-  addUser: (u: Record<string, unknown>) => call<Me>('/users', json('POST', u)),
   updateUser: (id: string, u: Record<string, unknown>) => call<Me>(`/users/${id}`, json('PATCH', u)),
   removeUser: (id: string) => call<{ ok: boolean }>(`/users/${id}`, { method: 'DELETE' }),
   audit: () => call<AuditRow[]>('/audit'),

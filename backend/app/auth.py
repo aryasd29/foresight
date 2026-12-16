@@ -155,6 +155,7 @@ DEMO_USERS = [
 ]
 # the only accounts one-click demo sign-in may open
 DEMO_IDS = frozenset(d[0] for d in DEMO_USERS)
+DEMO_ADMIN = "vikram"
 
 
 def seed_demo_users(store: UserStore, password: str | None) -> str | None:
@@ -171,6 +172,19 @@ def seed_demo_users(store: UserStore, password: str | None) -> str | None:
     if not password:
         log.warning("Created demo accounts with a random password: %s (set FORESIGHT_DEMO_PASSWORD to choose one)", pw)
     return pw
+
+
+def set_admin_password(store: UserStore, password: str | None) -> bool:
+    """With FORESIGHT_ADMIN_PASSWORD set, the demo admin has that password and no one-click sign-in. It is checked
+    every time the server starts, so changing the setting changes the password (and ends that admin's sign-ins).
+    Returns whether the demo admin needs a password."""
+    if not password:
+        return False
+    admin = store.get(DEMO_ADMIN)
+    if admin and not verify_password(password, admin.password_hash):
+        store.update(DEMO_ADMIN, password_hash=hash_password(password))
+        log.info("The demo admin now has the password in FORESIGHT_ADMIN_PASSWORD.")
+    return True
 
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -372,13 +386,17 @@ class Sessions:
 
 class Auth:
     def __init__(self, users: UserStore, sessions: Sessions, demo_login: bool, links: Links | None = None,
-                 signup: bool = True, throttle: Throttle | None = None):
+                 signup: bool = True, throttle: Throttle | None = None, admin_locked: bool = False):
         self.users, self.sessions, self.demo_login = users, sessions, demo_login
+        self.admin_locked = admin_locked  # the demo admin signs in with a password, not one click
         self.links = links
         self.signup = signup
         self.throttle = throttle or Throttle()
         # (the workshop an admin's account was made in, the one they ask to open) -> is it the same dealership?
         self.may_open: Callable[[str, str], bool] = lambda mine, other: False
+
+    def needs_password(self, uid: str) -> bool:
+        return self.admin_locked and uid == DEMO_ADMIN
 
     def session_user(self, token: str | None) -> User | None:
         data = self.sessions.read(token)
@@ -434,4 +452,4 @@ def from_env(db: Database) -> Auth:
     users = UserStore(db)
     seed_demo_users(users, os.environ.get("FORESIGHT_DEMO_PASSWORD") or None)
     return Auth(users, Sessions(_secret(db), db), _flag("FORESIGHT_DEMO_LOGIN", "1"), Links(db), _flag("FORESIGHT_SIGNUP", "1"),
-                Throttle(db=db))
+                Throttle(db=db), set_admin_password(users, os.environ.get("FORESIGHT_ADMIN_PASSWORD") or None))

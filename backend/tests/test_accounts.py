@@ -153,6 +153,30 @@ def test_signing_out_stays_signed_out_after_a_restart():
     assert auth.sessions.read(token) is None
 
 
+def test_the_demo_admin_can_need_a_password(db, monkeypatch):
+    from app import main
+    from app.auth import from_env, verify_password
+    locked = from_env(db)
+    assert locked.needs_password("vikram") is False  # no password set: one click, as on your own computer
+    before = locked.users.get("vikram").password_hash
+    monkeypatch.setenv("FORESIGHT_ADMIN_PASSWORD", "blue-garage-door")
+    locked = from_env(db)  # what the server does when it starts with the setting
+    after = locked.users.get("vikram").password_hash
+    assert locked.needs_password("vikram") and not locked.needs_password("neha")
+    assert after != before and verify_password("blue-garage-door", after)  # so anyone signed in as the admin is signed out
+    assert from_env(db).users.get("vikram").password_hash == after  # starting again changes nothing
+
+    monkeypatch.setattr(main, "auth", locked)
+    c = TestClient(app)
+    r = c.post("/api/auth/demo/vikram")
+    assert r.status_code == 403 and "password" in r.json()["detail"] and c.get("/api/auth/me").status_code == 401
+    assert {a["id"] for a in c.get("/api/auth/demo-accounts").json() if a["needs_password"]} == {"vikram"}
+    assert c.post("/api/auth/login", json={"email": "vikram@bnmotors.in", "password": "a-wrong-guess"}).status_code == 401
+    r = c.post("/api/auth/login", json={"email": "vikram@bnmotors.in", "password": "blue-garage-door"})
+    assert r.status_code == 200 and r.json()["user"]["role"] == "admin"
+    assert TestClient(app).post("/api/auth/demo/neha").status_code == 200  # the others keep their buttons
+
+
 def test_demo_sign_in_only_opens_the_demo_accounts():
     c = TestClient(app)
     email = fresh_email()

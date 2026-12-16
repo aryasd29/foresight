@@ -59,7 +59,7 @@ from .lane import Lane, LaneError  # noqa: E402
 from .models import (ChatIn, ClockIn, EventIn, HandleIn, InviteIn, JoinIn, LoginIn, MoveIn, NewJob,  # noqa: E402
                      NewTechnician, NewUser, PasswordIn, ReadIn, ResetIn, SettingsIn, SignupIn, StoreIn, TechnicianUpdate,
                      UserUpdate, WhatIfIn, WorkshopIn)
-from .db import Database, connect, import_files  # noqa: E402
+from .db import connect, import_files  # noqa: E402
 from .live import Live  # noqa: E402
 from .stores import Stores  # noqa: E402
 
@@ -328,8 +328,9 @@ def demo_accounts():
     if not auth.demo_login:
         return []
     # only the built-in demo accounts: never anyone who signed up or was invited
-    return [{"id": u.id, "name": u.name, "role": u.role, "role_label": ROLE_LABEL[u.role],
-             "store": "All workshops" if u.can("dealership") else stores.name(u.store_id)}
+    return [{"id": u.id, "name": u.name, "email": u.email, "role": u.role, "role_label": ROLE_LABEL[u.role],
+             "store": "All workshops" if u.can("dealership") else stores.name(u.store_id),
+             "needs_password": auth.needs_password(u.id)}
             for u in auth.users.all() if u.id in DEMO_IDS]
 
 
@@ -340,6 +341,8 @@ def demo_login(user_id: str, request: Request, response: Response):
     user = auth.users.get(user_id) if user_id in DEMO_IDS else None
     if user is None:
         raise HTTPException(status_code=404, detail="No such demo account.")
+    if auth.needs_password(user.id):
+        raise HTTPException(status_code=403, detail=f"{user.name} signs in with a password. Choose Admin on the sign-in page.")
     return _session(request, response, user, "demo account")
 
 

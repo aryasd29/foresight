@@ -8,6 +8,7 @@ import pytest
 os.environ["FORESIGHT_DATA_DIR"] = tempfile.mkdtemp()
 os.environ["FORESIGHT_DEMO_LOGIN"] = "1"
 os.environ["FORESIGHT_DEMO_PASSWORD"] = "test-password-123"
+os.environ["FORESIGHT_ADMIN_PASSWORD"] = ""  # one-click sign-in for the demo admin; test_accounts.py locks it
 os.environ["FORESIGHT_SECRET_KEY"] = "test-secret"
 os.environ["FORESIGHT_AI_PROVIDER"] = "none"
 os.environ["FORESIGHT_SIGNUPS_PER_HOUR"] = os.environ["FORESIGHT_QUESTIONS_PER_10_MIN"] = "1000"  # test_limits.py lowers these

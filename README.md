@@ -92,10 +92,11 @@ Each change is saved in one transaction: the day, its new activity rows and its 
 
 ### Accounts
 
-- **New dealership:** anyone can set one up from the sign-in page, with its first workshop, and becomes its admin (turn this off with `FORESIGHT_SIGNUP=0`). The workshop starts with its own copy of the sample day, the same made-up cars, technicians and 8:00 AM start as the demo accounts, so there is something to try. Today says so in a banner, **You're looking at a sample day**, with buttons to load your own day in Setup and invite your team, until the workshop loads its own day or the banner is hidden. The demo workshops don't show it.
+- **Signing in:** the sign-in page has two sides, **Staff** and **Admin**. Both take an email and password; only the Admin side offers the demo admin and setting up a new dealership.
+- **New dealership:** whoever runs one sets it up from the sign-in page (**Admin** → **Set it up**), with its first workshop, and becomes its admin (turn this off with `FORESIGHT_SIGNUP=0`). The workshop starts with its own copy of the sample day, the same made-up cars, technicians and 8:00 AM start as the demo accounts, so there is something to try. Today says so in a banner, **You're looking at a sample day**, with buttons to load your own day in Setup and invite your team, until the workshop loads its own day or the banner is hidden. The demo workshops don't show it.
 - **The admin is the dealership.** A dealership has one or more workshops, and its admins run all of them. **Dealership** shows every workshop side by side (cars, cars at risk, who manages it) and adds another; the workshop's name at the top of every page switches between them. Managers, technicians and viewers work in one workshop and never see the others.
 - **Which workshop is open belongs to the screen, not the account.** Two laptops, or two tabs, signed in as the same admin can show different workshops. Every request names the workshop on that screen, so a change always lands in the one being looked at, and the server checks each time that it belongs to the admin's dealership.
-- **Dealerships are private.** One dealership's workshops, people, cars and audit trails are never seen by another: Vikram, the demo admin, runs Bengaluru North and Whitefield but can't see who signed up elsewhere, and those dealerships can't see the demo one. The sign-up form and the People page say so.
+- **Dealerships are private.** One dealership's workshops, people, cars and audit trails are never seen by another: Vikram, the demo admin, runs Bengaluru North and Whitefield but can't see who signed up elsewhere, and those dealerships can't see the demo one. The sign-up form says so.
 - **Who can sign in:** **People** lists everyone in the open workshop, one line each, with whether they can sign in. Technicians in the day's plan who have no account yet are listed too, with an **Invite** button.
 - **Who works where:** in **People** → **Change**, an admin can give someone another role or bay, or move them to another of the dealership's workshops, where a technician gets a new bay.
 - **Closing a workshop:** once nobody works there, an admin can close it on the **Dealership** page. It leaves the list and its invites stop working; its records stay in the database. The demo workshops, and a dealership's only workshop, can't be closed.
@@ -128,7 +129,7 @@ flowchart LR
     O --> P
     P --> S
     S --> UI[Web app<br/>Today · Cars · Workshop 3D · My day]
-    S --> A[Assistant<br/>open model + 15 tools]
+    S --> A[Assistant<br/>open model + 16 tools]
     A -- proposes, never applies --> P
 ```
 
@@ -144,11 +145,11 @@ flowchart LR
 
 ### The assistant
 
-The assistant is an open-source language model (OpenAI's open-weight gpt-oss-120b on Groq, or any model you run with Ollama) connected to Foresight through 15 tools:
+The assistant is an open-source language model (OpenAI's open-weight gpt-oss-120b on Groq, or any model you run with Ollama) connected to Foresight through 16 tools:
 
 | Kind | Tools | Changes anything? |
 |---|---|---|
-| Read | lane overview, find a car, explain a car, recommendations, bay status, learned patterns, activity log | No |
+| Read | lane overview, find a car, explain a car, recommendations, bay status, learned patterns, activity log and, for an admin, the dealership's workshops side by side | No |
 | Simulate | what if a technician leaves, what if I move a car, what if a part is late, preview a better plan | No: run on a copy of the day |
 | Propose | propose the better plan, propose a recommendation, propose a move, undo moves made by hand | No: puts an **Apply** card in the chat |
 
@@ -192,7 +193,7 @@ This gives you a public https address that works on any laptop or phone. Both fr
    | Southeast Asia (Singapore), `ap-southeast-1` | `sin1` |
    | East US (N. Virginia), `us-east-1` | `iad1` |
 
-   The pooler address in `DATABASE_URL` (`aws-0-<region>.pooler.supabase.com`) shows which region a project is in. Before deploying, open **Environment Variables** and add `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and, for the assistant, `FORESIGHT_AI_API_KEY`. Optional: `FORESIGHT_DEMO_PASSWORD`.
+   The pooler address in `DATABASE_URL` (`aws-0-<region>.pooler.supabase.com`) shows which region a project is in. Before deploying, open **Environment Variables** and add `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` and, for the assistant, `FORESIGHT_AI_API_KEY`. Add `FORESIGHT_ADMIN_PASSWORD` too, a password you choose for the demo admin: without it, anyone who finds the address can open the admin with one click. Optional: `FORESIGHT_DEMO_PASSWORD`.
 4. Deploy. The first request creates the tables and the demo accounts. Open the address on two laptops, sign in as two people, and watch one person's change appear on the other's screen.
 
 Notes: Vercel's free plan is for personal, non-commercial projects. Supabase pauses a free project that goes unused for a week; Vercel calls `/api/keep-awake` once a day (`crons` in `vercel.json`) so that doesn't happen. If it ever does, open the Supabase dashboard and press **Restore**. Live updates without Supabase still work: leave out the two `SUPABASE_` settings and screens check every four seconds instead. `FORESIGHT_LIVE` (`sse`, `supabase` or `poll`) picks the method by hand. On Vercel, session cookies are sent only over https by default.
@@ -224,7 +225,7 @@ Groq's free tier allows a few thousand tokens a minute per model. To stay inside
 | Sana M | View only | Bengaluru North |
 | Joel D | Service manager | Whitefield |
 
-The sign-in page has one-click buttons for these while `FORESIGHT_DEMO_LOGIN=1`. They only ever open these five accounts, never someone who signed up or was invited. They also have a password, `FORESIGHT_DEMO_PASSWORD` (a random one is printed in the server log if you leave it empty). For a real deployment set `FORESIGHT_DEMO_LOGIN=0`, a long `FORESIGHT_SECRET_KEY`, and `FORESIGHT_COOKIE_SECURE=1` behind HTTPS.
+The sign-in page has one-click buttons for these while `FORESIGHT_DEMO_LOGIN=1`. They only ever open these five accounts, never someone who signed up or was invited. They also have a password, `FORESIGHT_DEMO_PASSWORD` (a random one is printed in the server log if you leave it empty). With `FORESIGHT_ADMIN_PASSWORD` set, Vikram has no one-click sign-in: choose **Admin** and type that password. Change the setting and restart to change it. For a real deployment set `FORESIGHT_DEMO_LOGIN=0`, a long `FORESIGHT_SECRET_KEY`, and `FORESIGHT_COOKIE_SECURE=1` behind HTTPS.
 
 ### Try your own day
 
@@ -244,7 +245,7 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 6. **Report a problem** → *A car walked in*: Ioniq 5, EV diagnostics, promised 12:30 PM, urgent. Only Ravi works on EVs; watch the plan adjust and the cars drive to new places on **Workshop**.
 7. Open the **Assistant**: "What if Arjun leaves at 2 PM?", then "Find a better plan" and press **Apply**.
 8. Press **Compare with no re-planning** on Today to see the difference Foresight made.
-9. Sign out and sign in as **Meena** to see a technician's day, then as **Vikram** to see both workshops side by side on **Dealership**, open Whitefield, and choose who works there in **People**.
+9. Sign out and sign in as **Meena** to see a technician's day, then, under **Admin**, as **Vikram** to see both workshops side by side on **Dealership**, open Whitefield, and choose who works there in **People**.
 
 ---
 
@@ -254,14 +255,14 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 cd backend && python -m pytest -q
 ```
 
-167 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
+169 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
 
 - learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
 - a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;
 - the database saves a day and opens it again, keeps every update from earlier days, saves each change all or nothing (and drops a failed change from memory), lets two server copies take turns changing one day without losing either change, and moves the old JSON files in once;
 - a full day of disruptions runs through the API, CSV uploads are validated, a saved day survives a restart, and cars moved by hand can be put back exactly where Foresight planned them;
 - technicians' reports reach managers and not themselves or another store, managers' changes reach the technician whose bay they touch, extra work waits for the customer's OK, a car can be started and finished, a part found mid-job keeps the car on the lift, and notifications survive a restart;
-- a new workshop is separate from the others, says when it is showing the sample day, and can be renamed only by its admin (never to another workshop's name, and never a demo workshop), invite links work once (and only for their email), reset links and password changes sign out other sessions, five wrong passwords pause sign-in, a browser is signed in as one person at a time, signing out lasts through a restart, and demo sign-in opens only the demo accounts;
+- a new workshop is separate from the others, says when it is showing the sample day, and can be renamed only by its admin (never to another workshop's name, and never a demo workshop), invite links work once (and only for their email), reset links and password changes sign out other sessions, five wrong passwords pause sign-in, a browser is signed in as one person at a time, signing out lasts through a restart, and demo sign-in opens only the demo accounts, and never the demo admin once it has a password;
 - an admin sees and opens every workshop of their dealership and nothing of any other, a change lands in the workshop on that screen, nobody else leaves their own workshop whatever a request says, workshops can be added, staffed and closed (and a closed one's id and records are never reused), people can be moved between them, a database from before dealerships is grouped without joining any two that were separate, and the assistant never gives one workshop's numbers as another's;
 - every endpoint needs sign-in, passwords are hashed, tampered or foreign session tokens are refused, a viewer can't change anything, a technician can only report on their own bay, nothing a technician receives (screens, car details, refusals, the assistant with or without a model) mentions another bay's cars, customers or technicians, stores can't see each other, admins manage accounts, refusals are audited, and the optimiser preview changes nothing;
 - live updates pick the right method from the settings, a saved change sends Supabase only that something changed, on a channel per workshop that can't be guessed, and Supabase being down never stops a change;

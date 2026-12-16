@@ -308,10 +308,6 @@ class Database:
         r = self.one("SELECT value FROM settings WHERE key = ?", (key,))
         return r["value"] if r else None
 
-    def set_setting(self, key: str, value: str) -> None:
-        self.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                 (key, value))
-
     def close(self) -> None:
         pass
 

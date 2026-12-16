@@ -126,7 +126,6 @@
 .card > h2 { margin-bottom: var(--s3); }
 .card-head-pad { padding: 20px 24px 0; }
 .card-lede { color: var(--muted); font-size: var(--text-sm); margin: calc(var(--s3) * -1) 0 var(--s4); max-width: 80ch; }
-.card-note { margin-top: var(--s4); font-size: var(--text-xs); color: var(--muted); }
 @container (max-width: 640px) { .card { padding: 18px 16px; } .card-head-pad { padding: 18px 16px 0; } }
 
 /* ---------------------------------------------------------------- boot and error screen */
