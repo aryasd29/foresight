@@ -11,7 +11,7 @@ import { SampleDayNotice } from '../today/SampleDayNotice'
 
 const TECH: Step[] = [
   { title: 'Your current car is at the top', text: 'It shows the promised time and when the forecast expects you to finish.' },
-  { title: 'Start and finish cars here', text: 'Tap Start when a car goes on the lift and Finished when it is ready. The plan follows you.' },
+  { title: 'Start and finish cars here', text: 'Start appears once the next car is here and has its part. Tap Finished when it is ready. The plan follows you.' },
   { title: 'Report anything in one tap', text: 'More time, another part, extra work, a late part. Your service manager gets a notification at once.' },
   { title: 'Up next is your queue', text: 'Cars are listed in the order you will work on them, with any part you are waiting for.' },
 ]

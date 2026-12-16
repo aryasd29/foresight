@@ -82,9 +82,9 @@ export function ReportDialog({ preset }: { preset?: { kind?: ReportKind; jobId?:
 
   return (
     <Dialog title={kind ? options.find(o => o.kind === kind)?.title ?? 'Report' : 'What happened?'} onClose={close}>
-      {!kind ? (
+      {!kind ? (<>
+        {!manager && <p className="form-note">Report anything about the cars in your bay. Your service manager gets a notification straight away.</p>}
         <div className="choices">
-          {!manager && <p className="form-note">Report anything about the cars in your bay. Your service manager gets a notification straight away.</p>}
           {options.map(o => (
             <button key={o.kind} className="choice" onClick={() => setKind(o.kind)}>
               <span className="choice-icon"><Icon name={o.icon} /></span>
@@ -92,7 +92,7 @@ export function ReportDialog({ preset }: { preset?: { kind?: ReportKind; jobId?:
             </button>
           ))}
         </div>
-      ) : (
+      </>) : (
         <form className="form" onSubmit={e => { e.preventDefault(); submit() }}>
           {needsCar && (
             <div className="field">

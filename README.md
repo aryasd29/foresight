@@ -116,7 +116,7 @@ Each change is saved in one transaction: the day, its new activity rows and its 
 ```mermaid
 flowchart LR
     subgraph Inputs
-      H[(Repair-order history<br/>3,000 jobs · 1,200 deliveries · 2,600 appointments)]
+      H[(Repair-order history<br/>3,000 jobs · 1,200 deliveries · 2,600 bookings)]
       B[Today's bookings<br/>and technicians]
       E[Live events<br/>late part · walk-in · overrun · no-show]
     end
@@ -257,7 +257,7 @@ Start from the sample day: **Setup** → **Load sample day**. It resets the work
 cd backend && python -m pytest -q
 ```
 
-169 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
+173 tests, about a minute and a half, no network and no paid APIs (the language model is replaced by a scripted fake). The database tests run on SQLite and, when `pgserver` is installed (`pip install pgserver`, a throwaway Postgres), on Postgres too; `FORESIGHT_TEST_POSTGRES=1 python -m pytest -q` runs the whole suite with the app on Postgres, as it runs when hosted. They check that:
 
 - learning recovers the behaviour hidden in the synthetic history, and forecasts are repeatable;
 - a sister-store transfer lowers the Creta's risk, and EV work stays with EV-certified technicians;

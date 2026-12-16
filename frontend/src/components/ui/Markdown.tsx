@@ -1,9 +1,9 @@
 import { Fragment, type ReactNode } from 'react'
 
-/** Tiny renderer for the assistant's replies: paragraphs, bullet/numbered lists, **bold**, _italic_. */
+/** Tiny renderer for the assistant's replies: paragraphs, headings, tables, bullet/numbered lists, **bold**, *italic* or _italic_. */
 function inline(text: string): ReactNode[] {
   const out: ReactNode[] = []
-  const re = /(\*\*[^*]+\*\*|_[^_]+_)/g
+  const re = /(\*\*[^*]+\*\*|\*[^*\s](?:[^*]*[^*\s])?\*|_[^_]+_)/g
   let last = 0
   let m: RegExpExecArray | null
   while ((m = re.exec(text))) {
@@ -16,6 +16,11 @@ function inline(text: string): ReactNode[] {
   return out
 }
 
+/** The cells of a table row such as `| Creta | 60% |`. The outer bars are optional. */
+const cells = (line: string) => line.replace(/^\||\|$/g, '').split('|').map(c => c.trim())
+/** The line under a table's header, such as `|---|:--:|`. */
+const isRule = (line: string | undefined) => !!line && line.includes('|') && /^[\s|:-]+$/.test(line) && line.includes('-')
+
 export function Markdown({ text }: { text: string }) {
   const blocks: ReactNode[] = []
   let list: { ordered: boolean; items: string[] } | null = null
@@ -25,8 +30,27 @@ export function Markdown({ text }: { text: string }) {
     blocks.push(list.ordered ? <ol key={blocks.length}>{items}</ol> : <ul key={blocks.length}>{items}</ul>)
     list = null
   }
-  for (const raw of text.split('\n')) {
-    const line = raw.trim()
+  const lines = text.split('\n').map(l => l.trim())
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.includes('|') && isRule(lines[i + 1])) {
+      flush()
+      const head = cells(line)
+      const rows: string[][] = []
+      for (i += 2; i < lines.length && lines[i].includes('|'); i++) rows.push(cells(lines[i]))
+      i--
+      blocks.push(
+        <div className="bubble-table" key={blocks.length}>
+          <table>
+            <thead><tr>{head.map((c, k) => <th key={k}>{inline(c)}</th>)}</tr></thead>
+            <tbody>{rows.map((r, n) => <tr key={n}>{head.map((_, k) => <td key={k}>{inline(r[k] ?? '')}</td>)}</tr>)}</tbody>
+          </table>
+        </div>)
+      continue
+    }
+    const title = line.match(/^#{1,6}\s+(.*)$/)
+    if (title) { flush(); blocks.push(<p key={blocks.length}><b>{inline(title[1].replace(/\*\*/g, ''))}</b></p>); continue }
+    if (/^(-{3,}|\*{3,})$/.test(line)) { flush(); continue }  // a divider: the spacing already separates the parts
     const bullet = line.match(/^[-*•]\s+(.*)$/)
     const num = line.match(/^\d+[.)]\s+(.*)$/)
     if (bullet || num) {

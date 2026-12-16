@@ -39,9 +39,10 @@
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
 .menu-who { display: grid; gap: 1px; padding: 10px 12px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font-size: var(--text-xs); color: var(--muted); }
 .menu-who b { font-size: var(--text-md); color: var(--ink); }
-.menu button { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 0; border-radius: var(--r-sm); background: none; text-align: left; font-size: var(--text-sm); }
-.menu button:hover, .menu button:focus-visible { background: var(--surface-2); outline: none; }
-.menu button .icon { color: var(--muted); }
+/* :where() leaves real buttons (.btn) alone without outranking the rules for particular rows below */
+.menu button:where(:not(.btn)) { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 0; border-radius: var(--r-sm); background: none; text-align: left; font-size: var(--text-sm); }
+.menu button:where(:not(.btn)):hover, .menu button:where(:not(.btn)):focus-visible { background: var(--surface-2); outline: none; }
+.menu button:where(:not(.btn)) .icon { color: var(--muted); }
 
 /* the pages menu on phones and small tablets */
 .gmenu { position: fixed; inset: 53px 0 0; z-index: 44; overflow-y: auto; padding: var(--s3) var(--gutter) 40px; background: var(--chrome); animation: fade 0.2s ease-out; }

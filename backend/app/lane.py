@@ -243,7 +243,7 @@ class Lane:
             c = self.learned.counts
             self._log("Forecast", f"Loaded the {label}: {len(jobs)} bookings across {len(techs)} bays. Learned from "
                       f"{c['repair_orders']:,} past repair orders, {c['parts_deliveries']:,} parts deliveries and "
-                      f"{c['appointments']:,} appointments.")
+                      f"{c['appointments']:,} bookings.")
             self.refresh(first=True)
 
     def _default_tech(self, world: World, job: Job) -> str | None:
@@ -615,8 +615,9 @@ class Lane:
             self.refresh()
 
     def move_job(self, job_id: str, tech_id: str, position: int | None = None) -> None:
-        """A manager moves a car to another bay (or re-orders a bay) by hand."""
-        from .engine.optimise import eligible
+        """A manager moves a car to another bay (or re-orders a bay) by hand. Without a `position` it goes where it
+        does the day the least harm."""
+        from .engine.optimise import best_slot, eligible
         with self.lock:
             job = self._job(self.world, job_id)
             if tech_id not in self.world.techs:
@@ -628,7 +629,8 @@ class Lane:
             frm = self.world.tech_of(job_id)
             q = [x for x in self.world.plan[tech_id] if x != job_id]
             n_locked = sum(1 for x in q if self.world.locked(x))
-            pos = n_locked if position is None else max(n_locked, min(position, len(q)))
+            pos = (best_slot(self.world, job_id, tech_id) if position is None
+                   else max(n_locked, min(position, len(q))))
             before = self.world
             self.world = apply(before, Action("move", job_id, frm, tech_id, pos))
             t_from, t_to = before.techs[frm], self.world.techs[tech_id]

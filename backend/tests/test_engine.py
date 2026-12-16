@@ -4,7 +4,7 @@ import pytest
 
 from app.csvio import read_bookings, read_technicians
 from app.engine.history import learn
-from app.engine.optimise import Action, apply, cp_sat_replan, full_replan, recommend
+from app.engine.optimise import Action, apply, best_slot, cp_sat_replan, eligible, full_replan, recommend
 from app.engine.simulate import World, forecast, objective
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "sample"
@@ -70,3 +70,23 @@ def test_full_replan_improves_the_day(world):
     new, changes, info = full_replan(world)
     assert objective(new)["score"] < before
     assert sorted(j for q in new.plan.values() for j in q) == sorted(world.jobs)
+
+
+def test_a_car_moved_by_hand_takes_the_place_that_does_least_harm(world):
+    """Moving a car used to put it first in the new bay's queue, ahead of earlier bookings."""
+    moves = [(j, t) for t in world.plan for j in world.jobs if world.tech_of(j) != t and eligible(world, j, t)]
+    assert len(moves) > 30
+    later = 0
+    for job, tech in moves:
+        cost = [objective(apply(world, Action("move", job, world.tech_of(job), tech, p)))["score"]
+                for p in range(len(world.plan[tech]) + 1)]
+        slot = best_slot(world, job, tech)
+        assert cost[slot] <= min(cost) + 0.001
+        later += slot > 0
+    assert later > len(moves) / 2, "most cars belong behind a booking that is already there"
+
+
+def test_a_moved_car_never_goes_ahead_of_one_being_worked_on(world):
+    first = world.plan["divya"][0]
+    world.jobs[first].status, world.jobs[first].fixed_start = "in_progress", 8.0
+    assert best_slot(world, "ro-51004", "divya") >= 1

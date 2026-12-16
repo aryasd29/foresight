@@ -73,7 +73,7 @@ export function InsightsPage() {
       </section>
 
       <section className="card">
-        <header className="card-head"><h2>Customers who do not come</h2></header>
+        <header className="card-head"><h2>No-shows</h2></header>
         <div className="noshow">
           <div><b>{Math.round(data.no_show.before_930 * 100)}%</b><span>of bookings before 9:30 AM are missed</span></div>
           <div><b>{Math.round(data.no_show.after_930 * 100)}%</b><span>of later bookings are missed</span></div>

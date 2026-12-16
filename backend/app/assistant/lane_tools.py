@@ -12,7 +12,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from ..engine.history import SISTER_STORE
-from ..engine.optimise import Action, apply, eligible, full_replan
+from ..engine.optimise import Action, apply, best_slot, eligible, full_replan
 from ..engine.simulate import forecast
 from ..lane import Lane
 from ..models import JOB_TYPES
@@ -230,7 +230,7 @@ def build(actions: PendingActions) -> Registry:
         res["simulation_only"] = True
         return res
 
-    @r.tool("what_if_move", "Simulation only: move a car that hasn't started to another technician, next in their queue. Returns the car's chance of being late and the whole day's expected late pickups, before and after.", CarTech, "simulate")
+    @r.tool("what_if_move", "Simulation only: move a car that hasn't started to another technician, in the best place in their queue. Returns the car's chance of being late and the whole day's expected late pickups, before and after.", CarTech, "simulate")
     def wi_move(ctx, a: CarTech):
         L = ctx.lane
         jid, tid = resolve_job(L, a.car), resolve_tech(L, a.technician)
@@ -242,7 +242,7 @@ def build(actions: PendingActions) -> Registry:
         frm = w.tech_of(jid)
         if frm == tid:
             raise ToolError(f"The {j.car} is already with {w.techs[tid].name}.")
-        pos = sum(1 for x in w.plan[tid] if w.locked(x))
+        pos = best_slot(w, jid, tid)  # the same place Apply would put it
         f = forecast(apply(w, Action("move", jid, frm, tid, pos)), n=600)
         hurt = [{"car": w.jobs[x].car, "now": _pct(L.fc["jobs"][x]["p_late"]), "after": _pct(v["p_late"])}
                 for x, v in f["jobs"].items() if x != jid and x in L.fc["jobs"] and v["p_late"] - L.fc["jobs"][x]["p_late"] > 0.08]

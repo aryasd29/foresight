@@ -583,7 +583,8 @@ async def upload_day(bookings: UploadFile = File(...), technicians: UploadFile |
 
 @app.get("/api/day/template.csv", response_class=PlainTextResponse)
 def template(user: User = Depends(view)):
-    return bookings_template()
+    return PlainTextResponse(bookings_template(), media_type="text/csv",
+                             headers={"Content-Disposition": 'attachment; filename="foresight-bookings-template.csv"'})
 
 
 @app.get("/api/jobs/{job_id}/explain")

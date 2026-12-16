@@ -94,6 +94,18 @@ def apply(world: World, a: Action) -> World:
     return w
 
 
+def best_slot(world: World, job_id: str, tech_id: str) -> int:
+    """Where in a technician's queue a car does the day the least harm, when someone moves it there without
+    saying where. Every place after the cars already being worked on is tried in simulation; on a tie the car
+    goes further back, so it never passes an earlier booking for nothing."""
+    queue = [j for j in world.plan[tech_id] if j != job_id]
+    first = sum(1 for j in queue if world.locked(j))
+    frm = world.tech_of(job_id)
+    cost = {pos: objective(apply(world, Action("move", job_id, frm, tech_id, pos)))["score"]
+            for pos in range(first, len(queue) + 1)}
+    return min(cost, key=lambda pos: (round(cost[pos], 3), -pos))
+
+
 def evaluate(world: World) -> tuple[dict, list[tuple[Action, dict, float]]]:
     base = objective(world)
     scored = []

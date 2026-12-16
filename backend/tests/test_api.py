@@ -148,3 +148,10 @@ def test_a_new_foresight_plan_is_the_one_to_go_back_to(client):
 
     s = client.post("/api/replan").json()
     assert s["hand_moves"] == [], "once Foresight re-plans, its new plan is the one to go back to"
+
+
+def test_the_bookings_template_downloads_as_a_csv_file(client):
+    r = client.get("/api/day/template.csv")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert "attachment" in r.headers["content-disposition"] and ".csv" in r.headers["content-disposition"]
+    assert r.text.startswith("ro_number,car,customer")

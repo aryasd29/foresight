@@ -364,3 +364,13 @@ def test_provider_skips_the_rate_limit_wait_when_time_is_short():
     p._sleep = slept.append
     assert p.chat([], TOOLS, deadline=time.monotonic() + 6).content == "ok"
     assert slept == [] and models == ["big", "small"], "no time to wait 5 s, so the smaller model answers straight away"
+
+
+def test_a_what_if_move_shows_what_apply_then_does(lane):
+    a, _ = bot(call("what_if_move", car="Creta", technician="Divya"), call("propose_move", car="Creta", technician="Divya"),
+               say("Ready to apply."))
+    from app.engine.optimise import best_slot
+    slot = best_slot(lane.world, "ro-51004", "divya")
+    r = a.chat(NEHA, lane, "BN", "what if the Creta goes to Divya? set it up", None)
+    a.actions.confirm(r["pending_actions"][0]["id"], NEHA, lane)
+    assert lane.world.plan["divya"].index("ro-51004") == slot

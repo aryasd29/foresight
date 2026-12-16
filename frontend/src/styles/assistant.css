@@ -5,6 +5,13 @@
 .bubble p + p, .bubble ul, .bubble ol { margin-top: 6px; }
 .bubble ul, .bubble ol { padding-left: 18px; display: grid; gap: 3px; }
 .bubble ul { list-style: disc; } .bubble ol { list-style: decimal; }
+/* a table in an answer scrolls sideways inside its bubble on a narrow screen */
+.bubble-table { overflow-x: auto; margin: 8px 0 4px; }
+.bubble-table table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.bubble-table th, .bubble-table td { padding: 6px 14px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.bubble-table th { font-weight: 600; color: var(--muted); }
+.bubble-table tbody tr:last-child td { border-bottom: 0; }
+.bubble-table th:last-child, .bubble-table td:last-child { padding-right: 0; }
 .bubble .muted { font-size: var(--text-xs); }
 .bubble-you { justify-self: end; background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 4px; font-weight: 500; }
 .bubble-fs { justify-self: start; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); border-bottom-left-radius: 4px; }

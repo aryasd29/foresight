@@ -64,7 +64,7 @@ export function SetupPage() {
         </div>
         <form className="start start-upload" onSubmit={e => { e.preventDefault(); if (bookingsFile) startDay('Reading your file', () => api.uploadDay(bookingsFile, techFile), 'Your day is loaded') }}>
           <b>Upload a spreadsheet</b>
-          <span>Today's bookings exported from your DMS as CSV. <a href="/api/day/template.csv" target="_blank" rel="noreferrer">Download the template</a> to see the columns.</span>
+          <span>Today's bookings exported from your DMS as CSV. <a href="/api/day/template.csv" download="foresight-bookings-template.csv">Download the template</a> to see the columns.</span>
           <FilePick label="Bookings (CSV)" file={bookingsFile} onPick={setBookingsFile} />
           <FilePick label="Technicians (CSV, optional)" file={techFile} onPick={setTechFile} />
           <button className="btn btn-primary" disabled={off || !bookingsFile}>Upload and forecast</button>

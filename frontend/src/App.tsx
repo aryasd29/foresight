@@ -87,15 +87,17 @@ function NotFound() {
   const home = homeFor(useAuth().can)
   return (
     <div className="page">
-      <header className="page-head"><h1>Page not found</h1><p>There is no page at this address, or your role can't open it.</p></header>
+      <header className="page-head"><h1>Page not found</h1><p>There is no page at this address.</p></header>
       <p><Link className="btn btn-primary" to={home.to}>Back to {home.label}</Link></p>
     </div>
   )
 }
 
+/** A page this person's role can't open takes them to their own first page. It happens when someone signs out on
+ *  one page and a person with another role signs in: the address is still the first person's. */
 function Guard({ need, children }: { need: Permission; children: JSX.Element }) {
   const { can } = useAuth()
-  return can(need) ? children : <NotFound />
+  return can(need) ? children : <Navigate to={homeFor(can).to} replace />
 }
 
 function Shell() {
